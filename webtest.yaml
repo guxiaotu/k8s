@@ -24,7 +24,7 @@ spec:
     spec:
       containers:
       - name: webtest
-        image: quay.io/guxiaotu/webtest:golang # docker image of frontend application
+        image: registry.cn-hangzhou.aliyuncs.com/guxiaotu/webtest:golang # docker image of frontend application
         ports:
         - containerPort: 8888
 
