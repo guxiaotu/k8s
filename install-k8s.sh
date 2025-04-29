@@ -1,14 +1,19 @@
 #!/bin/bash
-# shellcheck disable=SC1091
-# shellcheck disable=SC2046
+
+set -ex
 
 GREEN='\033[32m'
+BLUE='\033[34m'
 RESET_COLOR='\033[0m'
 
 # 自定义master和worker列表
 PUBLIC_IP=""
 # PUBLIC_IP=$(curl -s --ipv4 ifconfig.me)
 MASTER_IP=$(hostname -I | awk '{print $1}')
+
+POD_CIDR="192.168.0.0/16"
+
+USR_PASSWORD="guxiaotu"
 
 # master的IP和主机名
 declare -A MASTERS=(
@@ -25,10 +30,19 @@ declare -A WORKERS=()
 
 # github代理
 GITHUB_PROXY="https://ghfast.top/"
-# GITHUB="https://gh-proxy.net/"
-ARCH="amd64"
+# GITHUB_PROXY="https://gh-proxy.net/"
 
-POD_CIDR="192.168.0.0/16"
+OS=""
+# 判断当前系统的架构
+ARCH=""
+if [[ $(uname -m) == "x86_64" ]]; then
+	ARCH="amd64"
+elif [[ $(uname -m) == "aarch64" ]] || [[ $(uname -m) == "arm64" ]]; then
+	ARCH="arm64"
+else
+	echo "其余架构: $(uname -m)"
+	exit 1
+fi
 
 USR="/usr/local"
 USR_BIN="${USR}/bin"
@@ -45,33 +59,36 @@ GITHUB_API="https://api.github.com/repos"
 
 # 检查是否安装了jq
 if ! command -v jq >/dev/null; then
-	echo -e "${GREEN}***********************安装jq**************************${RESET_COLOR}"
 	JQ_VERSION=$(curl -s "${GITHUB_API}/jqlang/jq/releases/latest" | grep 'tag_name' | cut -d '"' -f 4)
+	echo -e "${GREEN}***********************安装${JQ_VERSION}**************************${RESET_COLOR}"
 	curl -LO "${GITHUB_PROXY}https://github.com/jqlang/jq/releases/download/${JQ_VERSION}/jq-linux-${ARCH}"
 	install -m 755 "jq-linux-${ARCH}" "${USR_BIN}/jq" && rm -rf "jq-linux-${ARCH}"
 fi
 
+# JQ解析表达式
+JQ=(jq -r '.tag_name')
+
 # 检查是否安装了yq
 if ! command -v yq >/dev/null; then
-	echo -e "${GREEN}************************安装yq************************${RESET_COLOR}"
-	YQ_VERSION=$(curl -s "${GITHUB_API}/mikefarah/yq/releases/latest" | jq -r '.tag_name')
+	YQ_VERSION=$(curl -s "${GITHUB_API}/mikefarah/yq/releases/latest" | "${JQ[@]}")
+	echo -e "${GREEN}************************安装yq-${YQ_VERSION}************************${RESET_COLOR}"
 	curl -L "${GITHUB_PROXY}https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_${ARCH}.tar.gz" |
 		tar Czx ${USR_BIN} --strip-components=1 "./yq_linux_${ARCH}"
 	mv "${USR_BIN}/yq_linux_${ARCH}" "${USR_BIN}/yq"
 fi
 
 # 获取所有组件的最新版本
-CONTAINERD_VERSION=$(curl -s "${GITHUB_API}/containerd/containerd/releases/latest" | jq -r '.tag_name')
-NERDCTL_VERSION=${CONTAINERD_VERSION}
-RUNC_VERSION=$(curl -s "${GITHUB_API}/opencontainers/runc/releases/latest" | jq -r '.tag_name')
-CNI_PLUGINS_VERSION=$(curl -s "${GITHUB_API}/containernetworking/plugins/releases/latest" | jq -r '.tag_name')
-ETCD_VERSION=$(curl -s "${GITHUB_API}/etcd-io/etcd/releases/latest" | jq -r '.tag_name')
+CONTAINERD_VERSION=$(curl -s "${GITHUB_API}/containerd/containerd/releases/latest" | "${JQ[@]}")
+NERDCTL_VERSION=$(curl -s "${GITHUB_API}/containerd/nerdctl/releases/latest" | "${JQ[@]}")
+RUNC_VERSION=$(curl -s "${GITHUB_API}/opencontainers/runc/releases/latest" | "${JQ[@]}")
+CNI_PLUGINS_VERSION=$(curl -s "${GITHUB_API}/containernetworking/plugins/releases/latest" | "${JQ[@]}")
+ETCD_VERSION=$(curl -s "${GITHUB_API}/etcd-io/etcd/releases/latest" | "${JQ[@]}")
 K8S_RELEASE=$(curl -sSL https://dl.k8s.io/release/stable.txt)
-CRICTL_VERSION=$(curl -s "${GITHUB_API}/kubernetes-sigs/cri-tools/releases/latest" | jq -r '.tag_name')
-HELM_VERSION=$(curl -s "${GITHUB_API}/helm/helm/releases/latest" | jq -r '.tag_name')
-BUILDKIT_VERSION=$(curl -s "${GITHUB_API}/moby/buildkit/releases/latest" | jq -r '.tag_name')
-CALICO_VERSION=$(curl -s "${GITHUB_API}/projectcalico/calico/releases/latest" | jq -r '.tag_name')
-CILIUM_CLI_VERSION=$(curl -s "${GITHUB_API}/cilium/cilium-cli/releases/latest" | jq -r '.tag_name')
+CRICTL_VERSION=$(curl -s "${GITHUB_API}/kubernetes-sigs/cri-tools/releases/latest" | "${JQ[@]}")
+HELM_VERSION=$(curl -s "${GITHUB_API}/helm/helm/releases/latest" | "${JQ[@]}")
+BUILDKIT_VERSION=$(curl -s "${GITHUB_API}/moby/buildkit/releases/latest" | "${JQ[@]}")
+CALICO_VERSION=$(curl -s "${GITHUB_API}/projectcalico/calico/releases/latest" | "${JQ[@]}")
+CILIUM_CLI_VERSION=$(curl -s "${GITHUB_API}/cilium/cilium-cli/releases/latest" | "${JQ[@]}")
 
 init() {
 	echo -e "${GREEN}******************设置所有master和worker主机名和hosts解析，时区*******************${RESET_COLOR}"
@@ -90,16 +107,20 @@ init() {
 }
 
 install_soft() {
-	echo -e "${GREEN}*************安装openssl ethtool iptables socat conntrack ipset ipvsadm kmod*************${RESET_COLOR}"
+	echo -e "${GREEN}*************安装sshpass openssl ethtool iptables socat conntrack ipset ipvsadm kmod*************${RESET_COLOR}"
+	# shellcheck disable=SC1091
 	. /etc/os-release
+	OS="${PRETTY_NAME}"
 	case "${ID}" in
 	"debian" | "ubuntu" | "linuxmint" | "pop" | "kali" | "raspbian")
-		apt update && apt install -y openssl ufw curl ethtool iptables socat conntrack ipset ipvsadm
+		# 设置NEEDRESTART_MODE环境变量，安装软件后自动重启服务
+		export NEEDRESTART_MODE=a
+		apt update && apt install -y sshpass openssl ufw curl ethtool iptables socat conntrack ipset ipvsadm
 		systemctl disable --now ufw
-
 		;;
 	"centos" | "alinux" | "fedora" | "rhel" | "openEuler" | "ol" | "amzn" | "rocky" | "almalinux")
-		dnf install -y openssl firewalld curl ethtool iptables socat conntrack-tools ipset ipvsadm iproute-tc kmod
+		dnf install -y sshpass openssl firewalld curl ethtool iptables socat conntrack-tools ipset ipvsadm iproute-tc kmod
+		dnf clean all
 		systemctl disable --now firewalld
 
 		echo -e "${GREEN}***************************关闭selinux*******************************${RESET_COLOR}"
@@ -158,13 +179,13 @@ close_swap() {
 
 # 安装containerd和runc
 install_containerd_runc() {
-	echo -e "${GREEN}******************************安装containerd*****************************${RESET_COLOR}"
+	echo -e "${GREEN}******************************安装containerd-${CONTAINERD_VERSION}*****************************${RESET_COLOR}"
 	curl -L "${GITHUB_PROXY}https://github.com/containerd/containerd/releases/download/${CONTAINERD_VERSION}/containerd-${CONTAINERD_VERSION#v}-linux-${ARCH}.tar.gz" | tar Czx "${USR}"
 	# 安装systemd文件
 	curl -Lo "${SYSTEMD_SERVICE}/containerd.service" "${GITHUB_PROXY}https://raw.githubusercontent.com/containerd/containerd/main/containerd.service"
 	systemctl daemon-reload && systemctl enable --now containerd
 
-	echo -e "${GREEN}********************************安装runc*********************************${RESET_COLOR}"
+	echo -e "${GREEN}********************************安装runc-${RUNC_VERSION}*********************************${RESET_COLOR}"
 	curl -LO "${GITHUB_PROXY}https://github.com/opencontainers/runc/releases/download/${RUNC_VERSION}/runc.${ARCH}"
 	install -m 755 "runc.${ARCH}" "${USR}/sbin/runc" && rm -rf "runc.${ARCH}"
 
@@ -201,7 +222,7 @@ install_containerd_runc() {
 
 # 安装cni
 install_cni() {
-	echo -e "${GREEN}******************************安装CNI插件******************************${RESET_COLOR}"
+	echo -e "${GREEN}******************************安装cni-plugins-${CNI_PLUGINS_VERSION}******************************${RESET_COLOR}"
 	mkdir -p "${CNI_BIN}"
 	curl -L "${GITHUB_PROXY}https://github.com/containernetworking/plugins/releases/download/${CNI_PLUGINS_VERSION}/cni-plugins-linux-${ARCH}-${CNI_PLUGINS_VERSION}.tgz" | tar Czx "${CNI_BIN}"
 
@@ -254,17 +275,17 @@ install_cni() {
 
 # 安装cri-tools
 install_cri-tools() {
-	echo -e "${GREEN}*****************************安装cri-tools****************************${RESET_COLOR}"
-	curl -L ${GITHUB_PROXY}https://github.com/kubernetes-sigs/cri-tools/releases/download/${CRICTL_VERSION}/crictl-${CRICTL_VERSION}-linux-${ARCH}.tar.gz | tar Czx ${USR_BIN}
+	echo -e "${GREEN}*****************************安装cri-tools-${CRICTL_VERSION}****************************${RESET_COLOR}"
+	curl -L "${GITHUB_PROXY}https://github.com/kubernetes-sigs/cri-tools/releases/download/${CRICTL_VERSION}/crictl-${CRICTL_VERSION}-linux-${ARCH}.tar.gz" | tar Czx ${USR_BIN}
 	echo -e "${GREEN}*****************************配置crictl入口****************************${RESET_COLOR}"
 	echo 'runtime-endpoint: unix:////var/run/containerd/containerd.sock' >/etc/crictl.yaml
 }
 
 # 安装kubectl、kubeadm、kubelet
 install_k8s_tools() {
-	echo -e "${GREEN}****************安装kubectl、kubeadm、kubelet******************${RESET_COLOR}"
-	curl -L --remote-name-all "https://dl.k8s.io/release/${K8S_RELEASE}/bin/linux/${ARCH}"/{kubeadm,kubelet,kubectl} --output-dir "${USR_BIN}"
-	chmod +x "${USR_BIN}"/{kubeadm,kubelet,kubectl}
+	echo -e "${GREEN}**************安装kubectl-${K8S_RELEASE}、kubeadm-${K8S_RELEASE}、kubelet-${K8S_RELEASE}******************${RESET_COLOR}"
+	curl -LO --remote-name-all "https://dl.k8s.io/release/${K8S_RELEASE}/bin/linux/${ARCH}"/{kubeadm,kubelet,kubectl}
+	chmod +x {kubeadm,kubelet,kubectl} && mv {kubeadm,kubelet,kubectl} "${USR_BIN}"
 
 	# 配置kubelet.service
 	RELEASE_VERSION="v0.16.2"
@@ -276,7 +297,7 @@ install_k8s_tools() {
 }
 
 install_etcd-cli() {
-	echo -e "${GREEN}****************安装etcdctl和etcdutl******************${RESET_COLOR}"
+	echo -e "${GREEN}****************安装etcdctl-${ETCD_VERSION}和etcdutl-${ETCD_VERSION}******************${RESET_COLOR}"
 	# 下载并解压（仅提取 etcdctl和etcdutl）
 	curl -L "${GITHUB_PROXY}https://github.com/etcd-io/etcd/releases/download/${ETCD_VERSION}/etcd-${ETCD_VERSION}-linux-${ARCH}.tar.gz" |
 		tar Czx "${USR_BIN}" --strip-components=1 "etcd-${ETCD_VERSION}-linux-${ARCH}"/{etcdctl,etcdutl}
@@ -308,7 +329,7 @@ install_etcd-cli() {
 
 # 安装helm
 install_helm() {
-	echo -e "${GREEN}****************安装helm******************${RESET_COLOR}"
+	echo -e "${GREEN}****************安装helm-${HELM_VERSION}******************${RESET_COLOR}"
 	curl -LO "https://get.helm.sh/helm-${HELM_VERSION}-linux-${ARCH}.tar.gz"
 	tar zxvf "helm-${HELM_VERSION}-linux-${ARCH}.tar.gz" && rm "helm-${HELM_VERSION}-linux-${ARCH}.tar.gz"
 	install -o root -m 755 "linux-${ARCH}/helm" "${USR_BIN}" && rm -rf "linux-${ARCH}"
@@ -353,7 +374,7 @@ kubeadm_config() {
 }
 
 kubeadm_init() {
-	echo -e "${GREEN}**********************初始化k8s集群***********************${RESET_COLOR}"
+	echo -e "${GREEN}**********************初始化k8s-${K8S_RELEASE}集群***********************${RESET_COLOR}"
 	kubeadm init --config "${HOME}/kubeadm-config.yaml"
 
 	# 配置k8s命令补全
@@ -375,7 +396,7 @@ kubeadm_init() {
 
 # 安装calico
 install_calico() {
-	echo -e "${GREEN}***********************安装calico************************${RESET_COLOR}"
+	echo -e "${GREEN}***********************安装calico-${CALICO_VERSION}************************${RESET_COLOR}"
 	helm repo add projectcalico https://projectcalico.docs.tigera.io/charts
 	helm repo update
 	helm install calico projectcalico/tigera-operator --namespace tigera-operator --create-namespace
@@ -386,10 +407,11 @@ install_calico() {
 }
 
 uninstall_calico() {
-	echo -e "${GREEN}***********************卸载calico************************${RESET_COLOR}"
+	echo -e "${GREEN}***********************卸载calico-${CALICO_VERSION}************************${RESET_COLOR}"
 	# 卸载
 	helm uninstall calico --namespace tigera-operator
 	# 清理crd资源
+	# shellcheck disable=SC2046
 	kubectl delete crd $(kubectl get crd | grep -E 'projectcalico\.org|tigera\.io' | awk '{print $1}')
 	kubectl delete namespace tigera-operator # 如果存在
 	rm -rf "${CNI_ETC}"/*calico* "${USR_BIN}/calicoctl"
@@ -397,14 +419,14 @@ uninstall_calico() {
 
 # 安装cilium（需要内核4.8以上）
 install_cilium() {
-	echo -e "${GREEN}**********************安装cilium************************${RESET_COLOR}"
+	echo -e "${GREEN}**********************安装cilium-${CILIUM_CLI_VERSION}************************${RESET_COLOR}"
 	# 安装添加Cilium仓库
 	helm repo add cilium https://helm.cilium.io/
 	helm repo update
 	helm install cilium cilium/cilium --namespace kube-system --set operator.replicas=1 \
 		--set ipam.operator.clusterPoolIPv4PodCIDRList=192.168.0.0/16
 
-	echo -e "${GREEN}********************安装cilium-cli**********************${RESET_COLOR}"
+	echo -e "${GREEN}********************安装cilium-cli-${CILIUM_CLI_VERSION}**********************${RESET_COLOR}"
 	curl -L "${GITHUB_PROXY}https://github.com/cilium/cilium-cli/releases/download/${CILIUM_CLI_VERSION}/cilium-linux-${ARCH}.tar.gz" | tar Czx "${USR_BIN}"
 
 	# 安装命令补全
@@ -412,8 +434,9 @@ install_cilium() {
 }
 
 uninstall_cilium() {
-	echo -e "${GREEN}**********************卸载cilium*************************${RESET_COLOR}"
+	echo -e "${GREEN}**********************卸载cilium-${CILIUM_CLI_VERSION}*************************${RESET_COLOR}"
 	helm uninstall cilium -n kube-system
+	# shellcheck disable=SC2046
 	kubectl delete crd $(kubectl get crd | grep 'cilium.io' | awk '{print $1}')
 	rm -rf "${CNI_ETC}/05-cilium.conflist" "${USR_BIN}/cilium" "${PROFILE_ETC}/cilium.sh"
 	mv "${CNI_ETC}/10-containerd-net.conflist.cilium_bak" "${CNI_ETC}/10-containerd-net.conflist"
@@ -422,7 +445,7 @@ uninstall_cilium() {
 
 # 安装nerdctl
 install_nerdctl() {
-	echo -e "${GREEN}***********************安装nerdctl***********************${RESET_COLOR}"
+	echo -e "${GREEN}***********************安装nerdctl-${NERDCTL_VERSION}***********************${RESET_COLOR}"
 	curl -L "${GITHUB_PROXY}https://github.com/containerd/nerdctl/releases/download/${NERDCTL_VERSION}/nerdctl-${NERDCTL_VERSION#v}-linux-${ARCH}.tar.gz" | tar Czx ${USR_BIN}
 	# 生成补全规则文件
 	echo 'source <(nerdctl completion bash)' >>"${PROFILE_ETC}/nerdctl.sh"
@@ -435,13 +458,13 @@ install_nerdctl() {
 
 uninstall_nerdctl() {
 	uninstall_buildkit
-	echo -e "${GREEN}***********************卸载nerdctl***********************${RESET_COLOR}"
+	echo -e "${GREEN}***********************卸载nerdctl-${NERDCTL_VERSION}***********************${RESET_COLOR}"
 	rm -rf /etc/nerdctl "${PROFILE_ETC}/nerdctl.sh" "${USR_BIN}/nerdctl"
 }
 
 # 安装buildkit
 install_buildkit() {
-	echo -e "${GREEN}*********************安装buildkit************************${RESET_COLOR}"
+	echo -e "${GREEN}*********************安装buildkit-${BUILDKIT_VERSION}************************${RESET_COLOR}"
 	curl -L "${GITHUB_PROXY}https://github.com/moby/buildkit/releases/download/${BUILDKIT_VERSION}/buildkit-${BUILDKIT_VERSION}.linux-${ARCH}.tar.gz" | tar Czx "${USR}"
 
 	# 配置systemd文件
@@ -464,21 +487,21 @@ install_buildkit() {
 }
 
 uninstall_buildkit() {
-	echo -e "${GREEN}***********************卸载buildkit***********************${RESET_COLOR}"
+	echo -e "${GREEN}***********************卸载buildkit-${BUILDKIT_VERSION}***********************${RESET_COLOR}"
 	systemctl disable --now buildkitd
 	rm -rf "${SYSTEMD_SERVICE}/buildkitd.service" "${USR_BIN}/build*"
 	systemctl daemon-reload && systemctl reset-failed
 }
 
 uninstall_k8s() {
-	echo -e "${GREEN}***********************卸载k8s集群***********************${RESET_COLOR}"
+	echo -e "${GREEN}***********************卸载k8s-${K8S_RELEASE}集群***********************${RESET_COLOR}"
 	crictl rmi -a
 	kubeadm reset -f
 	ipvsadm --clear
 
 	echo -e "${GREEN}********************清理其余二进制组件********************${RESET_COLOR}"
 	systemctl disable --now containerd kubelet buildkitd
-	rm -rf "${USR_BIN}"/{kubeadm,kubectl,kubelet,containerd*,crictl,ctr,helm,etcdctl,etcdutl,jq,yq} "${USR}"/sbin/runc \
+	rm -rf "${USR_BIN}"/{kubeadm,kubectl,kubelet,containerd*,crictl,ctr,helm,etcdctl,etcdutl} "${USR}"/sbin/runc \
 		"${SYSTEMD_SERVICE}"/{containerd.service,kubelet.service,kubelet.service.d} \
 		/etc/{cni,containerd,crictl.yaml} /var/lib/etcd /run/containerd /opt/{cni,containerd/} \
 		"${PROFILE_ETC}"/{k8s.sh,helm.sh,etcdctl.sh} "${HOME}"/{.kube,kubeadm-config.yaml}
@@ -511,41 +534,43 @@ install_common() {
 	install_k8s_tools
 }
 
-init_phase() {
+install_k8s() {
 	install_common
 	install_etcd-cli
 	kubeadm_config
-}
-
-install_k8s() {
-	init_phase
 	kubeadm_init
 	install_helm
 	install_cilium
 }
 
 join_common() {
+	# 设置SSHPASS环境变量
+	export SSHPASS=${USR_PASSWORD}
+
 	for new_ip in $1; do
-		if [ ! -f "${HOME}/.ssh/id_rsa.pub" ]; then
-			ssh-keygen -t rsa -N "" -f "${HOME}/.ssh/id_rsa"
-		fi
-		ssh-copy-id -i "${HOME}/.ssh/id_rsa.pub" root@"${new_ip}"
-		# 新master和worker主机执行命令
-		ssh root@"${new_ip}" <<-'EOF'
-			$2
-		EOF
+		# 某些公司喜欢用动态密码管理，而不是ssh密钥管理
+		# if [ ! -f "${HOME}/.ssh/id_rsa.pub" ]; then
+		# 	ssh-keygen -t rsa -N "" -f "${HOME}/.ssh/id_rsa"
+		# fi
+		# sshpass -e ssh-copy-id -o StrictHostKeyChecking=no root@"${new_ip}"
+
+		# 每台主机初始化hosts解析
+		# shellcheck disable=SC2002
+		cat install-k8s.sh | sshpass -e ssh "${new_ip}" "bash -s" install-common
+
+		sshpass -e ssh "${new_ip}" "$2"
 
 		if [ "$3" = "worker" ]; then
 			echo -e "${BLUE}**********************worker节点${new_ip}已经加入*********************${RESET_COLOR}"
 		elif [ "$3" = "master" ]; then
 			# 新的master主机执行命令
-			ssh root@"${new_ip}" <<-'EOF'
-				mkdir -p \${HOME}/.kube
-				cp -i /etc/kubernetes/admin.conf \${HOME}/.kube/config
-				chown \$(id -u):\$(id -g) \${HOME}/.kube/config
-				echo 'source <(kubectl completion bash)' >/etc/profile.d/k8s.sh
-				echo 'source <(kubeadm completion bash)' >>/etc/profile.d/k8s.sh
-				echo 'source <(crictl completion bash)' >>/etc/profile.d/k8s.sh
+			sshpass -e ssh -o StrictHostKeyChecking=no "${new_ip}" <<-'EOF'
+				mkdir -p ${HOME}/.kube
+				cp -i /etc/kubernetes/admin.conf ${HOME}/.kube/config
+				chown $(id -u):$(id -g) ${HOME}/.kube/config
+				echo 'source <(kubectl completion bash)' > /etc/profile.d/k8s.sh
+				echo 'source <(kubeadm completion bash)' >> /etc/profile.d/k8s.sh
+				echo 'source <(crictl completion bash)' >> /etc/profile.d/k8s.sh
 			EOF
 			echo -e "${BLUE}**********************master节点${new_ip}已经加入*********************${RESET_COLOR}"
 		else
@@ -555,13 +580,11 @@ join_common() {
 }
 
 join_worker() {
-	install_common
 	JOIN_WORKER_CMD=$(kubeadm token create --print-join-command)
 	join_common "${!WORKERS[@]}" "${JOIN_WORKER_CMD}" "worker"
 }
 
 join_master() {
-	install_common
 	CERT_KEY=$(kubeadm init phase upload-certs --upload-certs 2>/dev/null | tail -1)
 	JOIN_MASTER_CMD="$(kubeadm token create --print-join-command) --control-plane --certificate-key ${CERT_KEY}"
 	join_common "${!MASTERS[@]}" "${JOIN_MASTER_CMD}" "master"
@@ -571,9 +594,19 @@ main() {
 	case "$1" in
 	"install-k8s")
 		install_k8s
+		echo -e "${GREEN}********************k8s-${K8S_RELEASE}安装完成，系统信息如下********************${RESET_COLOR}"
+		echo -e "${BLUE}os: ${OS}
+						arch: ${ARCH}
+						k8s: ${K8S_RELEASE}
+						containerd: ${CONTAINERD_VERSION}
+						runc: ${RUNC_VERSION}
+						cni_plugins: ${CNI_PLUGINS_VERSION}
+						etcdctl: ${ETCD_VERSION}
+						helm: ${HELM_VERSION}
+						cilium: ${CILIUM_CLI_VERSION}${RESET_COLOR}" | tr -d '\t'
 		;;
-	"init-phase")
-		init_phase
+	"install-common")
+		install_common
 		;;
 	"join-master")
 		join_master
@@ -590,11 +623,11 @@ main() {
 	"install-cilium")
 		install_cilium
 		;;
-	"install-calico")
-		install_calico
-		;;
 	"uninstall-cilium")
 		uninstall_cilium
+		;;
+	"install-calico")
+		install_calico
 		;;
 	"uninstall-calico")
 		uninstall_calico
@@ -606,7 +639,7 @@ main() {
 		uninstall_k8s
 		;;
 	*)
-		echo "使用参数：install-k8s(default cni is cilium) | init-phase | join-master | join-worker | install-nerdctl | install-cilium | install-calico | uninstall | uninstall-cilium | uninstall-calico | uninstall-nerdctl"
+		echo "使用参数：install-k8s(default cni is cilium) | uninstall | join-master | join-worker | install-nerdct | uninstall-nerdctl | install-cilium | uninstall-cilium | install-calico | uninstall-calico | install-common"
 		echo "离线安装包和安装脚本下载地址：https://cloud.189.cn/web/share?code=feUzqezuUfY3（访问码：nw8q）"
 		;;
 	esac
