@@ -1,9 +1,9 @@
 #!/bin/bash
-
-set -ex
+set -e
 
 GREEN='\033[32m'
 BLUE='\033[34m'
+YELLOW='\033[33m'
 RESET_COLOR='\033[0m'
 
 # 自定义master和worker列表
@@ -58,37 +58,34 @@ KUBE_CONFIG="${K8S_ETC}/admin.conf"
 GITHUB_API="https://api.github.com/repos"
 
 # 检查是否安装了jq
-if ! command -v jq >/dev/null; then
+if ! command -v jq >/dev/null 2>&1; then
 	JQ_VERSION=$(curl -s "${GITHUB_API}/jqlang/jq/releases/latest" | grep 'tag_name' | cut -d '"' -f 4)
-	echo -e "${GREEN}***********************安装${JQ_VERSION}**************************${RESET_COLOR}"
+	echo -e "${YELLOW}⚠ jq 未安装，开始安装${JQ_VERSION}...${RESET_COLOR}"
 	curl -LO "${GITHUB_PROXY}https://github.com/jqlang/jq/releases/download/${JQ_VERSION}/jq-linux-${ARCH}"
 	install -m 755 "jq-linux-${ARCH}" "${USR_BIN}/jq" && rm -rf "jq-linux-${ARCH}"
 fi
 
-# JQ解析表达式
-JQ=(jq -r '.tag_name')
-
 # 检查是否安装了yq
-if ! command -v yq >/dev/null; then
-	YQ_VERSION=$(curl -s "${GITHUB_API}/mikefarah/yq/releases/latest" | "${JQ[@]}")
-	echo -e "${GREEN}************************安装yq-${YQ_VERSION}************************${RESET_COLOR}"
+if ! command -v yq >/dev/null 2>&1; then
+	YQ_VERSION=$(curl -s "${GITHUB_API}/mikefarah/yq/releases/latest" | jq -r '.tag_name')
+	echo -e "${YELLOW}⚠ yq 未安装，开始安装yq-${YQ_VERSION}...${RESET_COLOR}"
 	curl -L "${GITHUB_PROXY}https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_${ARCH}.tar.gz" |
 		tar Czx ${USR_BIN} --strip-components=1 "./yq_linux_${ARCH}"
 	mv "${USR_BIN}/yq_linux_${ARCH}" "${USR_BIN}/yq"
 fi
 
 # 获取所有组件的最新版本
-CONTAINERD_VERSION=$(curl -s "${GITHUB_API}/containerd/containerd/releases/latest" | "${JQ[@]}")
-NERDCTL_VERSION=$(curl -s "${GITHUB_API}/containerd/nerdctl/releases/latest" | "${JQ[@]}")
-RUNC_VERSION=$(curl -s "${GITHUB_API}/opencontainers/runc/releases/latest" | "${JQ[@]}")
-CNI_PLUGINS_VERSION=$(curl -s "${GITHUB_API}/containernetworking/plugins/releases/latest" | "${JQ[@]}")
-ETCD_VERSION=$(curl -s "${GITHUB_API}/etcd-io/etcd/releases/latest" | "${JQ[@]}")
+CONTAINERD_VERSION=$(curl -s "${GITHUB_API}/containerd/containerd/releases/latest" | jq -r '.tag_name')
+NERDCTL_VERSION=$(curl -s "${GITHUB_API}/containerd/nerdctl/releases/latest" | jq -r '.tag_name')
+RUNC_VERSION=$(curl -s "${GITHUB_API}/opencontainers/runc/releases/latest" | jq -r '.tag_name')
+CNI_PLUGINS_VERSION=$(curl -s "${GITHUB_API}/containernetworking/plugins/releases/latest" | jq -r '.tag_name')
+ETCD_VERSION=$(curl -s "${GITHUB_API}/etcd-io/etcd/releases/latest" | jq -r '.tag_name')
 K8S_RELEASE=$(curl -sSL https://dl.k8s.io/release/stable.txt)
-CRICTL_VERSION=$(curl -s "${GITHUB_API}/kubernetes-sigs/cri-tools/releases/latest" | "${JQ[@]}")
-HELM_VERSION=$(curl -s "${GITHUB_API}/helm/helm/releases/latest" | "${JQ[@]}")
-BUILDKIT_VERSION=$(curl -s "${GITHUB_API}/moby/buildkit/releases/latest" | "${JQ[@]}")
-CALICO_VERSION=$(curl -s "${GITHUB_API}/projectcalico/calico/releases/latest" | "${JQ[@]}")
-CILIUM_CLI_VERSION=$(curl -s "${GITHUB_API}/cilium/cilium-cli/releases/latest" | "${JQ[@]}")
+CRICTL_VERSION=$(curl -s "${GITHUB_API}/kubernetes-sigs/cri-tools/releases/latest" | jq -r '.tag_name')
+HELM_VERSION=$(curl -s "${GITHUB_API}/helm/helm/releases/latest" | jq -r '.tag_name')
+BUILDKIT_VERSION=$(curl -s "${GITHUB_API}/moby/buildkit/releases/latest" | jq -r '.tag_name')
+CALICO_VERSION=$(curl -s "${GITHUB_API}/projectcalico/calico/releases/latest" | jq -r '.tag_name')
+CILIUM_CLI_VERSION=$(curl -s "${GITHUB_API}/cilium/cilium-cli/releases/latest" | jq -r '.tag_name')
 
 init() {
 	echo -e "${GREEN}******************设置所有master和worker主机名和hosts解析，时区*******************${RESET_COLOR}"
@@ -119,7 +116,7 @@ install_soft() {
 		systemctl disable --now ufw
 		;;
 	"centos" | "alinux" | "fedora" | "rhel" | "openEuler" | "ol" | "amzn" | "rocky" | "almalinux")
-		dnf install -y sshpass openssl firewalld curl ethtool iptables socat conntrack-tools ipset ipvsadm iproute-tc kmod
+		dnf update -y && dnf install -y sshpass openssl firewalld curl ethtool iptables socat conntrack-tools ipset ipvsadm iproute-tc kmod
 		dnf clean all
 		systemctl disable --now firewalld
 
@@ -173,8 +170,8 @@ ipvs_mode() {
 # 关闭swap和防火墙
 close_swap() {
 	echo -e "${GREEN}********************************关闭swap*********************************${RESET_COLOR}"
-	swapoff -a                            #临时关闭swap
-	sed -i '/swap.img/ s/^/#/' /etc/fstab # 永久关闭，修改后需要重启
+	swapoff -a #临时关闭swap
+	sed -i '/swap.img/ s/^/#/' /etc/fstab # 永久关闭，修改后需要重启，云主机可能不支持swap
 }
 
 # 安装containerd和runc
