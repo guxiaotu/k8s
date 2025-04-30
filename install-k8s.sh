@@ -3,7 +3,6 @@ set -e
 
 GREEN='\033[32m'
 BLUE='\033[34m'
-YELLOW='\033[33m'
 RESET_COLOR='\033[0m'
 
 # 自定义master和worker列表
@@ -57,35 +56,19 @@ KUBE_CONFIG="${K8S_ETC}/admin.conf"
 
 GITHUB_API="https://api.github.com/repos"
 
-# 检查是否安装了jq
-if ! command -v jq >/dev/null 2>&1; then
-	JQ_VERSION=$(curl -s "${GITHUB_API}/jqlang/jq/releases/latest" | grep 'tag_name' | cut -d '"' -f 4)
-	echo -e "${YELLOW}⚠ jq 未安装，开始安装${JQ_VERSION}...${RESET_COLOR}"
-	curl -LO "${GITHUB_PROXY}https://github.com/jqlang/jq/releases/download/${JQ_VERSION}/jq-linux-${ARCH}"
-	install -m 755 "jq-linux-${ARCH}" "${USR_BIN}/jq" && rm -rf "jq-linux-${ARCH}"
-fi
-
-# 检查是否安装了yq
-if ! command -v yq >/dev/null 2>&1; then
-	YQ_VERSION=$(curl -s "${GITHUB_API}/mikefarah/yq/releases/latest" | jq -r '.tag_name')
-	echo -e "${YELLOW}⚠ yq 未安装，开始安装yq-${YQ_VERSION}...${RESET_COLOR}"
-	curl -L "${GITHUB_PROXY}https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_${ARCH}.tar.gz" |
-		tar Czx ${USR_BIN} --strip-components=1 "./yq_linux_${ARCH}"
-	mv "${USR_BIN}/yq_linux_${ARCH}" "${USR_BIN}/yq"
-fi
-
 # 获取所有组件的最新版本
-CONTAINERD_VERSION=$(curl -s "${GITHUB_API}/containerd/containerd/releases/latest" | jq -r '.tag_name')
-NERDCTL_VERSION=$(curl -s "${GITHUB_API}/containerd/nerdctl/releases/latest" | jq -r '.tag_name')
-RUNC_VERSION=$(curl -s "${GITHUB_API}/opencontainers/runc/releases/latest" | jq -r '.tag_name')
-CNI_PLUGINS_VERSION=$(curl -s "${GITHUB_API}/containernetworking/plugins/releases/latest" | jq -r '.tag_name')
-ETCD_VERSION=$(curl -s "${GITHUB_API}/etcd-io/etcd/releases/latest" | jq -r '.tag_name')
+YQ_VERSION=$(curl -s "${GITHUB_API}/mikefarah/yq/releases/latest" | grep 'tag_name' | cut -d '"' -f 4)
+CONTAINERD_VERSION=$(curl -s "${GITHUB_API}/containerd/containerd/releases/latest" | grep 'tag_name' | cut -d '"' -f 4)
+NERDCTL_VERSION=$(curl -s "${GITHUB_API}/containerd/nerdctl/releases/latest" | grep 'tag_name' | cut -d '"' -f 4)
+RUNC_VERSION=$(curl -s "${GITHUB_API}/opencontainers/runc/releases/latest" | grep 'tag_name' | cut -d '"' -f 4)
+CNI_PLUGINS_VERSION=$(curl -s "${GITHUB_API}/containernetworking/plugins/releases/latest" | grep 'tag_name' | cut -d '"' -f 4)
+ETCD_VERSION=$(curl -s "${GITHUB_API}/etcd-io/etcd/releases/latest" | grep 'tag_name' | cut -d '"' -f 4)
 K8S_RELEASE=$(curl -sSL https://dl.k8s.io/release/stable.txt)
-CRICTL_VERSION=$(curl -s "${GITHUB_API}/kubernetes-sigs/cri-tools/releases/latest" | jq -r '.tag_name')
-HELM_VERSION=$(curl -s "${GITHUB_API}/helm/helm/releases/latest" | jq -r '.tag_name')
-BUILDKIT_VERSION=$(curl -s "${GITHUB_API}/moby/buildkit/releases/latest" | jq -r '.tag_name')
-CALICO_VERSION=$(curl -s "${GITHUB_API}/projectcalico/calico/releases/latest" | jq -r '.tag_name')
-CILIUM_CLI_VERSION=$(curl -s "${GITHUB_API}/cilium/cilium-cli/releases/latest" | jq -r '.tag_name')
+CRICTL_VERSION=$(curl -s "${GITHUB_API}/kubernetes-sigs/cri-tools/releases/latest" | grep 'tag_name' | cut -d '"' -f 4)
+HELM_VERSION=$(curl -s "${GITHUB_API}/helm/helm/releases/latest" | grep 'tag_name' | cut -d '"' -f 4)
+BUILDKIT_VERSION=$(curl -s "${GITHUB_API}/moby/buildkit/releases/latest" | grep 'tag_name' | cut -d '"' -f 4)
+CALICO_VERSION=$(curl -s "${GITHUB_API}/projectcalico/calico/releases/latest" | grep 'tag_name' | cut -d '"' -f 4)
+CILIUM_CLI_VERSION=$(curl -s "${GITHUB_API}/cilium/cilium-cli/releases/latest" | grep 'tag_name' | cut -d '"' -f 4)
 
 init() {
 	echo -e "${GREEN}******************设置所有master和worker主机名和hosts解析，时区*******************${RESET_COLOR}"
@@ -104,7 +87,7 @@ init() {
 }
 
 install_soft() {
-	echo -e "${GREEN}*************安装sshpass openssl ethtool iptables socat conntrack ipset ipvsadm kmod*************${RESET_COLOR}"
+	echo -e "${GREEN}*************安装jq sshpass openssl ethtool iptables socat conntrack ipset ipvsadm kmod*************${RESET_COLOR}"
 	# shellcheck disable=SC1091
 	. /etc/os-release
 	OS="${PRETTY_NAME}"
@@ -112,11 +95,11 @@ install_soft() {
 	"debian" | "ubuntu" | "linuxmint" | "pop" | "kali" | "raspbian")
 		# 设置NEEDRESTART_MODE环境变量，安装软件后自动重启服务
 		export NEEDRESTART_MODE=a
-		apt update && apt install -y sshpass openssl ufw curl ethtool iptables socat conntrack ipset ipvsadm
+		apt update && apt install -y jq sshpass openssl ufw curl ethtool iptables socat conntrack ipset ipvsadm
 		systemctl disable --now ufw
 		;;
 	"centos" | "alinux" | "fedora" | "rhel" | "openEuler" | "ol" | "amzn" | "rocky" | "almalinux")
-		dnf update -y && dnf install -y sshpass openssl firewalld curl ethtool iptables socat conntrack-tools ipset ipvsadm iproute-tc kmod
+		dnf update -y && dnf install -y jq sshpass openssl firewalld curl ethtool iptables socat conntrack-tools ipset ipvsadm iproute-tc kmod
 		dnf clean all
 		systemctl disable --now firewalld
 
@@ -129,6 +112,14 @@ install_soft() {
 		exit 1
 		;;
 	esac
+}
+
+install_yq() {
+	# 检查是否安装了yq
+	echo -e "${GREEN}****************************安装yq-${YQ_VERSION}**************************${RESET_COLOR}"
+	curl -L "${GITHUB_PROXY}https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_${ARCH}.tar.gz" |
+		tar Czx ${USR_BIN} --strip-components=1 "./yq_linux_${ARCH}"
+	mv "${USR_BIN}/yq_linux_${ARCH}" "${USR_BIN}/yq"
 }
 
 # 配置内核模块加载
@@ -171,7 +162,9 @@ ipvs_mode() {
 close_swap() {
 	echo -e "${GREEN}********************************关闭swap*********************************${RESET_COLOR}"
 	swapoff -a #临时关闭swap
-	sed -i '/swap.img/ s/^/#/' /etc/fstab # 永久关闭，修改后需要重启，云主机可能不支持swap
+	if [ -e "/etc/fstab" ]; then
+		sed -i '/swap.img/ s/^/#/' /etc/fstab # 永久关闭，修改后需要重启，云主机可能不支持swap
+	fi
 }
 
 # 安装containerd和runc
@@ -365,7 +358,8 @@ kubeadm_config() {
 		mode: ipvs
 	EOF
 
-	echo -e "${GREEN}**********************验证kubeadm-config.yaml***********************${RESET_COLOR}"
+	echo -e "${GREEN}**********************使用yq工具验证kubeadm-config.yaml***********************${RESET_COLOR}"
+	install_yq
 	yq eval '.' "${HOME}/kubeadm-config.yaml"
 
 }
@@ -498,7 +492,7 @@ uninstall_k8s() {
 
 	echo -e "${GREEN}********************清理其余二进制组件********************${RESET_COLOR}"
 	systemctl disable --now containerd kubelet buildkitd
-	rm -rf "${USR_BIN}"/{kubeadm,kubectl,kubelet,containerd*,crictl,ctr,helm,etcdctl,etcdutl} "${USR}"/sbin/runc \
+	rm -rf "${USR_BIN}"/{kubeadm,kubectl,kubelet,containerd*,crictl,ctr,helm,etcdctl,etcdutl,yq} "${USR}"/sbin/runc \
 		"${SYSTEMD_SERVICE}"/{containerd.service,kubelet.service,kubelet.service.d} \
 		/etc/{cni,containerd,crictl.yaml} /var/lib/etcd /run/containerd /opt/{cni,containerd/} \
 		"${PROFILE_ETC}"/{k8s.sh,helm.sh,etcdctl.sh} "${HOME}"/{.kube,kubeadm-config.yaml}
