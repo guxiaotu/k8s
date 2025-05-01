@@ -28,7 +28,7 @@ fi
 declare -A WORKERS=()
 
 # github代理
-#GITHUB_PROXY="https://ghfast.top/"
+# GITHUB_PROXY="https://ghfast.top/"
 GITHUB_PROXY="https://gh-proxy.net/"
 
 OS=""
@@ -98,7 +98,7 @@ install_soft() {
 		apt update && apt install -y jq sshpass openssl ufw curl ethtool iptables socat conntrack ipset ipvsadm
 		systemctl disable --now ufw
 		;;
-	"centos" | "alinux" | "fedora" | "rhel" | "openEuler" | "ol" | "amzn" | "rocky" | "almalinux")
+	"centos" | "alinux" | "hce" | "fedora" | "rhel" | "openEuler" | "ol" | "amzn" | "rocky" | "almalinux")
 		dnf install -y jq sshpass openssl firewalld curl ethtool iptables socat conntrack-tools ipset ipvsadm iproute-tc kmod
 		dnf clean all
 		systemctl disable --now firewalld
@@ -177,6 +177,7 @@ install_containerd_runc() {
 		curl -L "${GITHUB_PROXY}https://github.com/containerd/containerd/releases/download/${CONTAINERD_VERSION}/containerd-${CONTAINERD_VERSION#v}-linux-${ARCH}.tar.gz" | tar Czx "${USR}"
 	fi
 	# 安装systemd文件
+	echo -e "${GREEN}******************************配置containerd的systemd文件-${CONTAINERD_VERSION}*****************************${RESET_COLOR}"
 	curl -Lo "${SYSTEMD_SERVICE}/containerd.service" "${GITHUB_PROXY}https://raw.githubusercontent.com/containerd/containerd/main/containerd.service"
 	systemctl daemon-reload && systemctl enable --now containerd
 
@@ -294,10 +295,11 @@ install_k8s_tools() {
 
 	chmod +x {kubeadm,kubelet,kubectl} && mv {kubeadm,kubelet,kubectl} "${USR_BIN}"
 
-	# 配置kubelet.service
+	echo -e "${GREEN}**************************配置kubelet.service***************************${RESET_COLOR}"
 	RELEASE_VERSION="v0.16.2"
 	curl -sSL "${GITHUB_PROXY}https://raw.githubusercontent.com/kubernetes/release/${RELEASE_VERSION}/cmd/krel/templates/latest/kubelet/kubelet.service" | sed "s:/usr/bin:${USR_BIN}:g" | tee "${SYSTEMD_SERVICE}/kubelet.service"
-	# 配置kubeadm.conf
+
+	echo -e "${GREEN}**************************配置kubeadm.conf***************************${RESET_COLOR}"
 	mkdir -p ${SYSTEMD_SERVICE}/kubelet.service.d
 	curl -sSL "${GITHUB_PROXY}https://raw.githubusercontent.com/kubernetes/release/${RELEASE_VERSION}/cmd/krel/templates/latest/kubeadm/10-kubeadm.conf" | sed "s:/usr/bin:${USR_BIN}:g" | tee "${SYSTEMD_SERVICE}/kubelet.service.d/10-kubeadm.conf"
 	systemctl enable --now kubelet
@@ -511,21 +513,11 @@ uninstall_buildkit() {
 	systemctl daemon-reload && systemctl reset-failed
 }
 
-uninstall_k8s() {
+reset_k8s() {
 	echo -e "${GREEN}***********************卸载k8s-${K8S_RELEASE}集群***********************${RESET_COLOR}"
-	crictl rmi -a
 	kubeadm reset -f
 	ipvsadm --clear
-
-	echo -e "${GREEN}********************清理其余二进制组件********************${RESET_COLOR}"
-	systemctl disable --now containerd kubelet buildkitd
-	rm -rf "${USR_BIN}"/{kubeadm,kubectl,kubelet,containerd*,crictl,ctr,helm,etcdctl,etcdutl,yq} "${USR}"/sbin/runc \
-		"${SYSTEMD_SERVICE}"/{containerd.service,kubelet.service,kubelet.service.d} \
-		/etc/{cni,containerd,crictl.yaml} /var/lib/etcd /run/containerd /opt/{cni,containerd/} \
-		"${PROFILE_ETC}"/{k8s.sh,helm.sh,etcdctl.sh} "${HOME}"/{.kube,kubeadm-config.yaml}
-
-	systemctl daemon-reload && systemctl reset-failed
-
+	rm -rf "${HOME}/{.kube,kubeadm-config.yaml}" ${CNI_ETC}
 	echo -e "${GREEN}********************删除hosts主机名解析********************${RESET_COLOR}"
 	# 批量删除master主机名解析
 	for ip in "${!MASTERS[@]}"; do
@@ -536,7 +528,19 @@ uninstall_k8s() {
 	for ip in "${!WORKERS[@]}"; do
 		sed -i "/${WORKERS[$ip]}/d" /etc/hosts
 	done
+}
 
+uninstall_k8s() {
+	echo -e "${GREEN}********************彻底卸载k8s和清理其余二进制组件********************${RESET_COLOR}"
+	reset_k8s
+	crictl rmi -a
+	systemctl disable --now containerd kubelet buildkitd
+	rm -rf "${USR_BIN}"/{kubeadm,kubectl,kubelet,containerd*,crictl,ctr,helm,etcdctl,etcdutl,yq} "${USR}"/sbin/runc \
+		"${SYSTEMD_SERVICE}"/{containerd.service,kubelet.service,kubelet.service.d} \
+		/etc/{cni,containerd,crictl.yaml} /var/lib/etcd /run/containerd /opt/{cni,containerd/} \
+		"${PROFILE_ETC}"/{k8s.sh,helm.sh,etcdctl.sh}
+
+	systemctl daemon-reload && systemctl reset-failed
 }
 
 install_common() {
@@ -650,6 +654,9 @@ main() {
 	"uninstall-calico")
 		uninstall_calico
 		;;
+	"reset-k8s")
+		reset_k8s
+		;;
 	"uninstall")
 		uninstall_nerdctl
 		uninstall_cilium
@@ -657,7 +664,7 @@ main() {
 		uninstall_k8s
 		;;
 	*)
-		echo "使用参数：install-k8s(default cni is cilium) | uninstall | join-master | join-worker | install-nerdct | uninstall-nerdctl | install-cilium | uninstall-cilium | install-calico | uninstall-calico | install-common"
+		echo "使用参数：install-k8s(default cni is cilium) | reset-k8s | uninstall | join-master | join-worker | install-nerdct | uninstall-nerdctl | install-cilium | uninstall-cilium | install-calico | uninstall-calico | install-common"
 		echo "离线安装包和安装脚本下载地址：https://cloud.189.cn/web/share?code=feUzqezuUfY3（访问码：nw8q）"
 		;;
 	esac
