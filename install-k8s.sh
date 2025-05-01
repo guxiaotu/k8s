@@ -1,5 +1,5 @@
 #!/bin/bash
-#set -e
+# set -e
 
 GREEN='\033[32m'
 BLUE='\033[34m'
@@ -10,7 +10,7 @@ PUBLIC_IP=""
 # PUBLIC_IP=$(curl -s --ipv4 ifconfig.me)
 MASTER_IP=$(hostname -I | awk '{print $1}')
 
-POD_CIDR="192.168.0.0/16"
+POD_CIDR="10.244.0.0/16"
 
 USR_PASSWORD="guxiaotu"
 
@@ -28,8 +28,8 @@ fi
 declare -A WORKERS=()
 
 # github代理
-GITHUB_PROXY="https://ghfast.top/"
-# GITHUB_PROXY="https://gh-proxy.net/"
+#GITHUB_PROXY="https://ghfast.top/"
+GITHUB_PROXY="https://gh-proxy.net/"
 
 OS=""
 # 判断当前系统的架构
@@ -172,16 +172,19 @@ close_swap() {
 
 # 安装containerd和runc
 install_containerd_runc() {
-	echo -e "${GREEN}******************************安装containerd-${CONTAINERD_VERSION}*****************************${RESET_COLOR}"
-	curl -L "${GITHUB_PROXY}https://github.com/containerd/containerd/releases/download/${CONTAINERD_VERSION}/containerd-${CONTAINERD_VERSION#v}-linux-${ARCH}.tar.gz" | tar Czx "${USR}"
+	if ! command -v containerd &>/dev/null; then
+		echo -e "${GREEN}******************************安装containerd-${CONTAINERD_VERSION}*****************************${RESET_COLOR}"
+		curl -L "${GITHUB_PROXY}https://github.com/containerd/containerd/releases/download/${CONTAINERD_VERSION}/containerd-${CONTAINERD_VERSION#v}-linux-${ARCH}.tar.gz" | tar Czx "${USR}"
+	fi
 	# 安装systemd文件
 	curl -Lo "${SYSTEMD_SERVICE}/containerd.service" "${GITHUB_PROXY}https://raw.githubusercontent.com/containerd/containerd/main/containerd.service"
 	systemctl daemon-reload && systemctl enable --now containerd
 
-	echo -e "${GREEN}********************************安装runc-${RUNC_VERSION}*********************************${RESET_COLOR}"
-	curl -LO "${GITHUB_PROXY}https://github.com/opencontainers/runc/releases/download/${RUNC_VERSION}/runc.${ARCH}"
-	install -m 755 "runc.${ARCH}" "${USR}/sbin/runc" && rm -rf "runc.${ARCH}"
-
+	if ! command -v runc &>/dev/null; then
+		echo -e "${GREEN}********************************安装runc-${RUNC_VERSION}*********************************${RESET_COLOR}"
+		curl -LO "${GITHUB_PROXY}https://github.com/opencontainers/runc/releases/download/${RUNC_VERSION}/runc.${ARCH}"
+		install -m 755 "runc.${ARCH}" "${USR}/sbin/runc" && rm -rf "runc.${ARCH}"
+	fi
 	echo -e "${GREEN}*************************自定义containerd配置文件*************************${RESET_COLOR}"
 	mkdir -p "${CONTAINERD_ETC}"
 	containerd config default >"${CONTAINERD_ETC}/config.toml"
@@ -268,8 +271,10 @@ install_cni() {
 
 # 安装cri-tools
 install_cri-tools() {
-	echo -e "${GREEN}*****************************安装cri-tools-${CRICTL_VERSION}****************************${RESET_COLOR}"
-	curl -L "${GITHUB_PROXY}https://github.com/kubernetes-sigs/cri-tools/releases/download/${CRICTL_VERSION}/crictl-${CRICTL_VERSION}-linux-${ARCH}.tar.gz" | tar Czx ${USR_BIN}
+	if ! command -v crictl &>/dev/null; then
+		echo -e "${GREEN}*****************************安装cri-tools-${CRICTL_VERSION}****************************${RESET_COLOR}"
+		curl -L "${GITHUB_PROXY}https://github.com/kubernetes-sigs/cri-tools/releases/download/${CRICTL_VERSION}/crictl-${CRICTL_VERSION}-linux-${ARCH}.tar.gz" | tar Czx ${USR_BIN}
+	fi
 	echo -e "${GREEN}*****************************配置crictl入口****************************${RESET_COLOR}"
 	echo 'runtime-endpoint: unix:////var/run/containerd/containerd.sock' >/etc/crictl.yaml
 }
@@ -277,7 +282,16 @@ install_cri-tools() {
 # 安装kubectl、kubeadm、kubelet
 install_k8s_tools() {
 	echo -e "${GREEN}**************安装kubectl-${K8S_RELEASE}、kubeadm-${K8S_RELEASE}、kubelet-${K8S_RELEASE}******************${RESET_COLOR}"
-	curl -LO --remote-name-all "https://dl.k8s.io/release/${K8S_RELEASE}/bin/linux/${ARCH}"/{kubeadm,kubelet,kubectl}
+	if ! command -v kubeadm &>/dev/null; then
+		curl -LO "https://dl.k8s.io/release/${K8S_RELEASE}/bin/linux/${ARCH}/kubeadm"
+	fi
+	if ! command -v kubelet &>/dev/null; then
+		curl -LO "https://dl.k8s.io/release/${K8S_RELEASE}/bin/linux/${ARCH}/kubelet"
+	fi
+	if ! command -v kubectl &>/dev/null; then
+		curl -LO "https://dl.k8s.io/release/${K8S_RELEASE}/bin/linux/${ARCH}/kubectl"
+	fi
+
 	chmod +x {kubeadm,kubelet,kubectl} && mv {kubeadm,kubelet,kubectl} "${USR_BIN}"
 
 	# 配置kubelet.service
@@ -291,10 +305,11 @@ install_k8s_tools() {
 
 install_etcd-cli() {
 	echo -e "${GREEN}****************安装etcdctl-${ETCD_VERSION}和etcdutl-${ETCD_VERSION}******************${RESET_COLOR}"
-	# 下载并解压（仅提取 etcdctl和etcdutl）
-	curl -L "${GITHUB_PROXY}https://github.com/etcd-io/etcd/releases/download/${ETCD_VERSION}/etcd-${ETCD_VERSION}-linux-${ARCH}.tar.gz" |
-		tar Czx "${USR_BIN}" --strip-components=1 "etcd-${ETCD_VERSION}-linux-${ARCH}"/{etcdctl,etcdutl}
-
+	if ! command -v etcdctl &>/dev/null; then
+		# 下载并解压（仅提取 etcdctl和etcdutl）
+		curl -L "${GITHUB_PROXY}https://github.com/etcd-io/etcd/releases/download/${ETCD_VERSION}/etcd-${ETCD_VERSION}-linux-${ARCH}.tar.gz" |
+			tar Czx "${USR_BIN}" --strip-components=1 "etcd-${ETCD_VERSION}-linux-${ARCH}"/{etcdctl,etcdutl}
+	fi
 	# 将所有master节点ip添加入etcd的endpoints
 	ETCD_ENDPOINT=("https://127.0.0.1:2379")
 	for master in "${MASTERS[@]}"; do
@@ -322,10 +337,12 @@ install_etcd-cli() {
 
 # 安装helm
 install_helm() {
-	echo -e "${GREEN}****************安装helm-${HELM_VERSION}******************${RESET_COLOR}"
-	curl -LO "https://get.helm.sh/helm-${HELM_VERSION}-linux-${ARCH}.tar.gz"
-	tar zxvf "helm-${HELM_VERSION}-linux-${ARCH}.tar.gz" && rm "helm-${HELM_VERSION}-linux-${ARCH}.tar.gz"
-	install -o root -m 755 "linux-${ARCH}/helm" "${USR_BIN}" && rm -rf "linux-${ARCH}"
+	if ! command -v helm &>/dev/null; then
+		echo -e "${GREEN}****************安装helm-${HELM_VERSION}******************${RESET_COLOR}"
+		curl -LO "https://get.helm.sh/helm-${HELM_VERSION}-linux-${ARCH}.tar.gz"
+		tar zxvf "helm-${HELM_VERSION}-linux-${ARCH}.tar.gz" && rm "helm-${HELM_VERSION}-linux-${ARCH}.tar.gz"
+		install -o root -m 755 "linux-${ARCH}/helm" "${USR_BIN}" && rm -rf "linux-${ARCH}"
+	fi
 	# 安装helm命令补全
 	echo 'source <(helm completion bash)' >>"${PROFILE_ETC}/helm.sh"
 }
@@ -393,7 +410,9 @@ install_calico() {
 	echo -e "${GREEN}***********************安装calico-${CALICO_VERSION}************************${RESET_COLOR}"
 	helm repo add projectcalico https://projectcalico.docs.tigera.io/charts
 	helm repo update
-	helm install calico projectcalico/tigera-operator --namespace tigera-operator --create-namespace
+	helm install calico projectcalico/tigera-operator \
+		--namespace tigera-operator --create-namespace \
+		--set installation.calicoNetwork.ipPools[0].cidr=${POD_CIDR}
 
 	echo -e "${GREEN}**********************安装calico-cli*********************${RESET_COLOR}"
 	curl -LO "${GITHUB_PROXY}https://github.com/projectcalico/calico/releases/download/${CALICO_VERSION}/calicoctl-linux-${ARCH}"
@@ -417,12 +436,14 @@ install_cilium() {
 	# 安装添加Cilium仓库
 	helm repo add cilium https://helm.cilium.io/
 	helm repo update
-	helm install cilium cilium/cilium --namespace kube-system --set operator.replicas=1 \
-		--set ipam.operator.clusterPoolIPv4PodCIDRList=192.168.0.0/16
+	helm install cilium cilium/cilium --namespace kube-system \
+		--set operator.replicas=1
+	# --set ipam.operator.clusterPoolIPv4PodCIDRList=${POD_CIDR}
 
 	echo -e "${GREEN}********************安装cilium-cli-${CILIUM_CLI_VERSION}**********************${RESET_COLOR}"
-	curl -L "${GITHUB_PROXY}https://github.com/cilium/cilium-cli/releases/download/${CILIUM_CLI_VERSION}/cilium-linux-${ARCH}.tar.gz" | tar Czx "${USR_BIN}"
-
+	if ! command -v cilium &>/dev/null; then
+		curl -L "${GITHUB_PROXY}https://github.com/cilium/cilium-cli/releases/download/${CILIUM_CLI_VERSION}/cilium-linux-${ARCH}.tar.gz" | tar Czx "${USR_BIN}"
+	fi
 	# 安装命令补全
 	echo 'source <(cilium completion bash)' >>"${PROFILE_ETC}/cilium.sh"
 }
@@ -440,7 +461,9 @@ uninstall_cilium() {
 # 安装nerdctl
 install_nerdctl() {
 	echo -e "${GREEN}***********************安装nerdctl-${NERDCTL_VERSION}***********************${RESET_COLOR}"
-	curl -L "${GITHUB_PROXY}https://github.com/containerd/nerdctl/releases/download/${NERDCTL_VERSION}/nerdctl-${NERDCTL_VERSION#v}-linux-${ARCH}.tar.gz" | tar Czx ${USR_BIN}
+	if ! command -v nerdctl &>/dev/null; then
+		curl -L "${GITHUB_PROXY}https://github.com/containerd/nerdctl/releases/download/${NERDCTL_VERSION}/nerdctl-${NERDCTL_VERSION#v}-linux-${ARCH}.tar.gz" | tar Czx ${USR_BIN}
+	fi
 	# 生成补全规则文件
 	echo 'source <(nerdctl completion bash)' >>"${PROFILE_ETC}/nerdctl.sh"
 
@@ -459,8 +482,9 @@ uninstall_nerdctl() {
 # 安装buildkit
 install_buildkit() {
 	echo -e "${GREEN}*********************安装buildkit-${BUILDKIT_VERSION}************************${RESET_COLOR}"
-	curl -L "${GITHUB_PROXY}https://github.com/moby/buildkit/releases/download/${BUILDKIT_VERSION}/buildkit-${BUILDKIT_VERSION}.linux-${ARCH}.tar.gz" | tar Czx "${USR}"
-
+	if ! command -v buildkitd &>/dev/null; then
+		curl -L "${GITHUB_PROXY}https://github.com/moby/buildkit/releases/download/${BUILDKIT_VERSION}/buildkit-${BUILDKIT_VERSION}.linux-${ARCH}.tar.gz" | tar Czx "${USR}"
+	fi
 	# 配置systemd文件
 	tee "${SYSTEMD_SERVICE}/buildkitd.service" <<-EOF
 		[Unit]
