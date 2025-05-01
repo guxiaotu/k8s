@@ -89,7 +89,7 @@ init() {
 install_soft() {
 	echo -e "${GREEN}*************安装jq sshpass openssl ethtool iptables socat conntrack ipset ipvsadm kmod*************${RESET_COLOR}"
 	# shellcheck disable=SC1091
-	. /etc/os-release
+	source /etc/os-release
 	OS="${PRETTY_NAME}"
 	case "${ID}" in
 	"debian" | "ubuntu" | "linuxmint" | "pop" | "kali" | "raspbian")
@@ -141,10 +141,22 @@ net_bridge_ip_forward() {
 	echo -e "${GREEN}****************************IP数据包转发和网桥过滤**************************${RESET_COLOR}"
 	mkdir -p /etc/sysctl.d/
 	tee /etc/sysctl.d/k8s.conf <<-EOF
-		net.bridge.bridge-nf-call_ip6tables = 1
-		net.bridge.bridge-nf-call_iptables = 1
-		net.ipv4.ip_forward = 1
+		net.bridge.bridge-nf-call_ip6tables=1
+		net.bridge.bridge-nf-call_iptables=1
+		net.ipv4.ip_forward=1
 	EOF
+
+	# openeuler的特殊处理
+	# shellcheck disable=SC1091
+	source /etc/os-release
+	if [[ ${ID} = "openEuler" ]]; then
+		sed -i "s/net.ipv4.ip_forward=0/net.ipv4.ip_forward=1/" /etc/sysctl.conf
+		tee /etc/sysctl.con <<-EOF
+			net.bridge.bridge-nf-call_ip6tables=1
+			net.bridge.bridge-nf-call_iptables=1
+		EOF
+	fi
+
 	sysctl --system # 加载内核参数
 }
 
