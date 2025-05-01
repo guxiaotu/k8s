@@ -1,5 +1,5 @@
 #!/bin/bash
-set -e
+#set -e
 
 GREEN='\033[32m'
 BLUE='\033[34m'
@@ -99,13 +99,14 @@ install_soft() {
 		systemctl disable --now ufw
 		;;
 	"centos" | "alinux" | "fedora" | "rhel" | "openEuler" | "ol" | "amzn" | "rocky" | "almalinux")
-		dnf update -y && dnf install -y jq sshpass openssl firewalld curl ethtool iptables socat conntrack-tools ipset ipvsadm iproute-tc kmod
+		dnf install -y jq sshpass openssl firewalld curl ethtool iptables socat conntrack-tools ipset ipvsadm iproute-tc kmod
 		dnf clean all
 		systemctl disable --now firewalld
 
 		echo -e "${GREEN}***************************关闭selinux*******************************${RESET_COLOR}"
-		setenforce 0
-		sed -i 's/^SELINUX=.*/SELINUX=disabled/' /etc/selinux/config
+		# 有些云主机可能未安装selinux或者未启用
+		setenforce 0 || true
+		sed -i 's/^SELINUX=.*/SELINUX=disabled/' /etc/selinux/config || true
 		;;
 	*)
 		echo "未知操作系统！"
@@ -116,10 +117,12 @@ install_soft() {
 
 install_yq() {
 	# 检查是否安装了yq
-	echo -e "${GREEN}****************************安装yq-${YQ_VERSION}**************************${RESET_COLOR}"
-	curl -L "${GITHUB_PROXY}https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_${ARCH}.tar.gz" |
-		tar Czx ${USR_BIN} --strip-components=1 "./yq_linux_${ARCH}"
-	mv "${USR_BIN}/yq_linux_${ARCH}" "${USR_BIN}/yq"
+	if ! command -v yq &>/dev/null; then
+		echo -e "${GREEN}****************************安装yq-${YQ_VERSION}**************************${RESET_COLOR}"
+		curl -L "${GITHUB_PROXY}https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_${ARCH}.tar.gz" |
+			tar Czx ${USR_BIN} --strip-components=1 "./yq_linux_${ARCH}"
+		mv "${USR_BIN}/yq_linux_${ARCH}" "${USR_BIN}/yq"
+	fi
 }
 
 # 配置内核模块加载
