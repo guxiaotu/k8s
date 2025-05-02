@@ -118,7 +118,7 @@ install_soft() {
 		apt update && apt install -y bash-completion tar jq sshpass openssl ufw ethtool iptables socat conntrack ipset ipvsadm
 		systemctl disable --now ufw
 		;;
-	"centos" | "alinux" | "hce" | "fedora" | "rhel" | "openEuler" | "ol" | "amzn" | "rocky" | "almalinux")
+	"centos" | "anolis" | "alinux" | "hce" | "fedora" | "rhel" | "openEuler" | "ol" | "amzn" | "rocky" | "almalinux")
 		dnf install -y bash-completion tar jq openssl firewalld ethtool iptables socat conntrack-tools ipset ipvsadm iproute-tc kmod
 		dnf clean all
 		systemctl disable --now firewalld
@@ -314,16 +314,17 @@ install_cri-tools() {
 install_k8s_tools() {
 	echo -e "${GREEN}**************安装kubectl-${K8S_RELEASE}、kubeadm-${K8S_RELEASE}、kubelet-${K8S_RELEASE}******************${RESET_COLOR}"
 	if ! command -v kubeadm &>/dev/null; then
-		curl --ipv4 -LO "https://dl.k8s.io/release/${K8S_RELEASE}/bin/linux/${ARCH}/kubeadm"
+		curl --ipv4 -L -o "${USR_BIN}/kubeadm" "https://dl.k8s.io/release/${K8S_RELEASE}/bin/linux/${ARCH}/kubeadm"
+		chmod +x "${USR_BIN}/kubeadm"
 	fi
 	if ! command -v kubelet &>/dev/null; then
-		curl --ipv4 -LO "https://dl.k8s.io/release/${K8S_RELEASE}/bin/linux/${ARCH}/kubelet"
+		curl --ipv4 -L -o "${USR_BIN}/kubelet" "https://dl.k8s.io/release/${K8S_RELEASE}/bin/linux/${ARCH}/kubelet"
+		chmod +x "${USR_BIN}/kubelet"
 	fi
 	if ! command -v kubectl &>/dev/null; then
-		curl --ipv4 -LO "https://dl.k8s.io/release/${K8S_RELEASE}/bin/linux/${ARCH}/kubectl"
+		curl --ipv4 -L -o "${USR_BIN}/kubectl" "https://dl.k8s.io/release/${K8S_RELEASE}/bin/linux/${ARCH}/kubectl"
+		chmod +x "${USR_BIN}/kubectl"
 	fi
-
-	chmod +x {kubeadm,kubelet,kubectl} && mv {kubeadm,kubelet,kubectl} "${USR_BIN}"
 
 	echo -e "${GREEN}**************************配置kubelet.service***************************${RESET_COLOR}"
 	RELEASE_VERSION="v0.16.2"
@@ -647,15 +648,20 @@ main() {
 	"install-k8s")
 		install_k8s
 		echo -e "${GREEN}********************k8s-${K8S_RELEASE}安装完成，系统信息如下********************${RESET_COLOR}"
-		echo -e "${BLUE}os: ${OS}
-						arch: ${ARCH}
-						k8s: ${K8S_RELEASE}
-						containerd: ${CONTAINERD_VERSION}
-						runc: ${RUNC_VERSION}
-						cni_plugins: ${CNI_PLUGINS_VERSION}
-						etcdctl: ${ETCD_VERSION}
-						helm: ${HELM_VERSION}
-						cilium: ${CILIUM_CLI_VERSION}${RESET_COLOR}" | tr -d '\t'
+		# shellcheck disable=SC2002
+		echo -e "cpu: $(cat /proc/cpuinfo | grep "model name" | uniq | cut -d':' -f2)
+				 cores: $(cat /proc/cpuinfo | grep "cpu cores" | uniq | cut -d':' -f2)
+				 memory: $(cat /proc/meminfo | grep -E "MemTotal" | uniq | cut -d':' -f2)
+				 os: ${OS}
+				 arch: ${ARCH}
+				 kernel: $(uname -r)
+				 k8s: ${K8S_RELEASE}
+				 containerd: ${CONTAINERD_VERSION}
+				 runc: ${RUNC_VERSION}
+				 cni_plugins: ${CNI_PLUGINS_VERSION}
+				 etcdctl: ${ETCD_VERSION}
+				 helm: ${HELM_VERSION}
+				 cilium: ${CILIUM_CLI_VERSION}${RESET_COLOR}" | tr -d '\t'
 		;;
 	"install-common")
 		install_common
