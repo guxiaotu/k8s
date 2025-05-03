@@ -28,6 +28,32 @@ case $(uname -m) in
 	;;
 esac
 
+# 修改欧拉的cgroups为v2
+change_cgroups() {
+	if [[ "${OS_ID}" == "openEuler" || "${OS_ID}" == "hce" ]]; then
+		if [[ "$(stat -fc %T /sys/fs/cgroup)" == "tmpfs" ]]; then
+			echo -e "${GREEN}******************系统为${OS_ID}，需要修改文件系统从tmpfs(cgroup1)到cgroup2***************${RESET_COLOR}"
+			# echo -e "${BLUE}******************************设置自动挂载cgroup2文件系统************************${RESET_COLOR}"
+			# 修改配置文件，确保自动挂载cgroupsv1
+			# if ! grep -q 'none /sys/fs/cgroup cgroup2 defaults 0 0' /etc/default/grub; then
+			# 	echo "none /sys/fs/cgroup cgroup2 defaults 0 0" >>/etc/fstab
+			# fi
+			# 修改grub启动文件
+			# echo -e "${BLUE}**********************************重建grub引导文件******************************${RESET_COLOR}"
+			# if ! grep -q 'systemd.unified_cgroup_hierarchy=1' /etc/default/grub; then
+			# 	sed -i 's/GRUB_CMDLINE_LINUX="/&systemd.unified_cgroup_hierarchy=1 /' /etc/default/grub
+			# fi
+			# grub2-mkconfig -o /boot/grub2/grub.cfg
+
+			# 推荐使用grubby方式修改cgroup2，以便随时回退cgroup1
+			grubby --update-kernel=ALL --args="systemd.unified_cgroup_hierarchy=1"
+			# 回退到cgroupsv1
+			# grubby --update-kernel=ALL --remove-args="systemd.unified_cgroup_hierarchy"
+			reboot
+		fi
+	fi
+}
+
 # ssh其他主机的用户名和密码（默认当前主机的用户和密码）
 USER_NAME=${USER}
 USR_PASSWORD="guxiaotu"
@@ -575,6 +601,7 @@ uninstall_k8s() {
 }
 
 install_common() {
+	change_cgroups
 	init
 	install_soft
 	modprobe_modules
@@ -649,19 +676,19 @@ main() {
 		install_k8s
 		echo -e "${GREEN}********************k8s-${K8S_RELEASE}安装完成，系统信息如下********************${RESET_COLOR}"
 		# shellcheck disable=SC2002
-		echo -e "cpu: $(cat /proc/cpuinfo | grep "model name" | uniq | cut -d':' -f2)
-				 cores: $(cat /proc/cpuinfo | grep "cpu cores" | uniq | cut -d':' -f2)
-				 memory: $(cat /proc/meminfo | grep -E "MemTotal" | uniq | cut -d':' -f2)
-				 os: ${OS}
-				 arch: ${ARCH}
-				 kernel: $(uname -r)
-				 k8s: ${K8S_RELEASE}
-				 containerd: ${CONTAINERD_VERSION}
-				 runc: ${RUNC_VERSION}
-				 cni_plugins: ${CNI_PLUGINS_VERSION}
-				 etcdctl: ${ETCD_VERSION}
-				 helm: ${HELM_VERSION}
-				 cilium: ${CILIUM_CLI_VERSION}${RESET_COLOR}" | tr -d '\t'
+		echo -e "${BLUE}cpu: $(cat /proc/cpuinfo | grep "model name" | uniq | cut -d':' -f2)
+				cores: $(nproc)
+				memory: $(cat /proc/meminfo | grep -E "MemTotal" | uniq | cut -d':' -f2)
+				os: ${OS}
+				arch: ${ARCH}
+				kernel: $(uname -r)
+				k8s: ${K8S_RELEASE}
+				containerd: ${CONTAINERD_VERSION}
+				runc: ${RUNC_VERSION}
+				cni_plugins: ${CNI_PLUGINS_VERSION}
+				etcdctl: ${ETCD_VERSION}
+				helm: ${HELM_VERSION}
+				cilium: ${CILIUM_CLI_VERSION}${RESET_COLOR}${RESET_COLOR}" | tr -d '\t'
 		;;
 	"install-common")
 		install_common
