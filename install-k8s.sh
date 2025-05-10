@@ -1,19 +1,19 @@
 #!/bin/bash
 set -e
 
-GREEN='\033[32m'
-BLUE='\033[34m'
-RESET_COLOR='\033[0m'
+readonly GREEN='\033[32m'
+readonly BLUE='\033[34m'
+readonly RESET_COLOR='\033[0m'
 
 # github代理
-GITHUB_PROXY="https://ghfast.top/"
-#GITHUB_PROXY="https://gh-proxy.net/"
+readonly GITHUB_PROXY="https://ghfast.top/"
+# readonly GITHUB_PROXY="https://gh-proxy.net/"
 
 # 获得当前系统和架构
 # shellcheck disable=SC1091
 source /etc/os-release
-OS="${PRETTY_NAME}"
-OS_ID="${ID}"
+readonly OS="${PRETTY_NAME}"
+readonly OS_ID="${ID}"
 
 case $(uname -m) in
 "x86_64")
@@ -55,15 +55,17 @@ change_cgroups() {
 }
 
 # ssh其他主机的用户名和密码（默认当前主机的用户和密码）
-USER_NAME=${USER}
-USR_PASSWORD="guxiaotu"
+readonly USER_NAME=${USER}
+readonly USR_PASSWORD="guxiaotu"
 
 # 自定义master和worker列表
 PUBLIC_IP=""
 # PUBLIC_IP=$(curl --ipv4 -s ifconfig.me)
 MASTER_IP=$(hostname -I | awk '{print $1}')
 
-POD_CIDR="10.244.0.0/16"
+readonly PUBLIC_IP MASTER_IP
+
+readonly POD_CIDR="10.244.0.0/16"
 
 # master的IP和主机名
 declare -A MASTERS=(
@@ -74,22 +76,24 @@ declare -A MASTERS=(
 if [[ -n "${PUBLIC_IP}" ]]; then
 	MASTERS["${PUBLIC_IP}"]=$(hostname)
 fi
+readonly MASTERS
 
 # worker的IP和主机名
 declare -A WORKERS=()
+readonly WORKERS
 
-USR="/usr/local"
-USR_BIN="${USR}/bin"
-SYSTEMD_SERVICE="/etc/systemd/system"
-CONTAINERD_ETC="/etc/containerd"
-CNI_ETC="/etc/cni/net.d"
-CNI_BIN="/opt/cni/bin"
-PROFILE_ETC="/etc/profile.d"
-CERTS_D="${CONTAINERD_ETC}/certs.d"
-K8S_ETC="/etc/kubernetes"
-KUBE_CONFIG="${K8S_ETC}/admin.conf"
+readonly USR="/usr/local"
+readonly USR_BIN="${USR}/bin"
+readonly SYSTEMD_SERVICE="/etc/systemd/system"
+readonly CONTAINERD_ETC="/etc/containerd"
+readonly CNI_ETC="/etc/cni/net.d"
+readonly CNI_BIN="/opt/cni/bin"
+readonly PROFILE_ETC="/etc/profile.d"
+readonly CERTS_D="${CONTAINERD_ETC}/certs.d"
+readonly K8S_ETC="/etc/kubernetes"
+readonly KUBE_CONFIG="${K8S_ETC}/admin.conf"
 
-GITHUB_API="https://api.github.com/repos"
+readonly GITHUB_API="https://api.github.com/repos"
 
 # 获取所有组件的最新版本
 YQ_VERSION=$(curl --ipv4 -s "${GITHUB_API}/mikefarah/yq/releases/latest" | grep 'tag_name' | cut -d '"' -f 4)
@@ -118,6 +122,8 @@ CILIUM_CLI_VERSION=$(curl --ipv4 -s "${GITHUB_API}/cilium/cilium-cli/releases/la
 # BUILDKIT_VERSION=v0.21.1
 # CALICO_VERSION=v3.29.3
 # CILIUM_CLI_VERSION=v0.18.3
+
+readonly YQ_VERSION CONTAINERD_VERSION NERDCTL_VERSION RUNC_VERSION CNI_PLUGINS_VERSION ETCD_VERSION K8S_RELEASE CRICTL_VERSION HELM_VERSION BUILDKIT_VERSION CALICO_VERSION CILIUM_CLI_VERSION
 
 init() {
 	echo -e "${GREEN}******************设置所有master和worker主机名和hosts解析，时区*******************${RESET_COLOR}"
@@ -353,7 +359,7 @@ install_k8s_tools() {
 	fi
 
 	echo -e "${GREEN}**************************配置kubelet.service***************************${RESET_COLOR}"
-	RELEASE_VERSION="v0.16.2"
+	local RELEASE_VERSION="v0.16.2"
 	curl --ipv4 -sSL "${GITHUB_PROXY}https://raw.githubusercontent.com/kubernetes/release/${RELEASE_VERSION}/cmd/krel/templates/latest/kubelet/kubelet.service" | sed "s:/usr/bin:${USR_BIN}:g" | tee "${SYSTEMD_SERVICE}/kubelet.service"
 
 	echo -e "${GREEN}**************************配置kubeadm.conf***************************${RESET_COLOR}"
@@ -370,10 +376,12 @@ install_etcd-cli() {
 			tar Czx "${USR_BIN}" --strip-components=1 "etcd-${ETCD_VERSION}-linux-${ARCH}"/{etcdctl,etcdutl}
 	fi
 	# 将所有master节点ip添加入etcd的endpoints
-	ETCD_ENDPOINT=("https://127.0.0.1:2379")
+	local ETCD_ENDPOINT=("https://127.0.0.1:2379")
 	for master in "${MASTERS[@]}"; do
 		ETCD_ENDPOINT+=("https://${master}:2379")
 	done
+
+	local ETCD_ENDPOINTS
 	ETCD_ENDPOINTS=$(
 		IFS=','
 		echo "${ETCD_ENDPOINT[*]}"
@@ -589,14 +597,13 @@ reset_k8s() {
 
 uninstall_k8s() {
 	echo -e "${GREEN}********************彻底卸载k8s和清理其余二进制组件********************${RESET_COLOR}"
-	reset_k8s
 	crictl rmi -a
-	systemctl disable --now containerd kubelet buildkitd
+	reset_k8s
+	systemctl disable --now containerd kubelet
 	rm -rf "${USR_BIN}"/{kubeadm,kubectl,kubelet,containerd*,crictl,ctr,helm,etcdctl,etcdutl,yq} "${USR}"/sbin/runc \
 		"${SYSTEMD_SERVICE}"/{containerd.service,kubelet.service,kubelet.service.d} \
 		/etc/{cni,containerd,crictl.yaml} /var/lib/etcd /run/containerd /opt/{cni,containerd/} \
 		"${PROFILE_ETC}"/{k8s.sh,helm.sh,etcdctl.sh}
-
 	systemctl daemon-reload && systemctl reset-failed
 }
 
@@ -670,13 +677,9 @@ join_master() {
 	join_common "${!MASTERS[@]}" "${JOIN_MASTER_CMD}" "master"
 }
 
-main() {
-	case "$1" in
-	"install-k8s")
-		install_k8s
-		echo -e "${GREEN}********************k8s-${K8S_RELEASE}安装完成，系统信息如下********************${RESET_COLOR}"
-		# shellcheck disable=SC2002
-		echo -e "${BLUE}cpu: $(cat /proc/cpuinfo | grep "model name" | uniq | cut -d':' -f2)
+get_info() {
+	# shellcheck disable=SC2002
+	echo -e "${BLUE}cpu: $(cat /proc/cpuinfo | grep "model name" | uniq | cut -d':' -f2)
 				cores: $(nproc)
 				memory: $(cat /proc/meminfo | grep -E "MemTotal" | uniq | cut -d':' -f2)
 				os: ${OS}
@@ -689,6 +692,20 @@ main() {
 				etcdctl: ${ETCD_VERSION}
 				helm: ${HELM_VERSION}
 				cilium: ${CILIUM_CLI_VERSION}${RESET_COLOR}${RESET_COLOR}" | tr -d '\t'
+}
+
+main() {
+	case "$1" in
+	"install-k8s")
+		install_k8s
+		echo -e "${GREEN}********************k8s-${K8S_RELEASE}安装完成，系统信息如下********************${RESET_COLOR}"
+		get_info
+		;;
+	"kubeadm-config")
+		kubeadm_config
+		;;
+	"get-info")
+		get_info
 		;;
 	"install-common")
 		install_common
@@ -721,13 +738,14 @@ main() {
 		reset_k8s
 		;;
 	"uninstall")
+		set +e # 关闭严格模式
 		uninstall_nerdctl
 		uninstall_cilium
 		uninstall_calico
 		uninstall_k8s
 		;;
 	*)
-		echo "使用参数：install-k8s(default cni is cilium) | reset-k8s | uninstall | join-master | join-worker | install-nerdct | uninstall-nerdctl | install-cilium | uninstall-cilium | install-calico | uninstall-calico | install-common"
+		echo "使用参数：install-k8s(default cni is cilium) | kubeadm-config | get-info | reset-k8s | uninstall | join-master | join-worker | install-nerdct | uninstall-nerdctl | install-cilium | uninstall-cilium | install-calico | uninstall-calico | install-common"
 		echo "离线安装包和安装脚本下载地址：https://cloud.189.cn/web/share?code=feUzqezuUfY3（访问码：nw8q）"
 		;;
 	esac
