@@ -139,9 +139,21 @@ init_version() {
 	CALICO_VERSION=$(get_version "projectcalico/calico")
 	CILIUM_CLI_VERSION=$(get_version "cilium/cilium-cli")
 
-	# test
-	# YQ_VERSION=v4.45.1 CONTAINERD_VERSION=v2.1.1 NERDCTL_VERSION=v2.0.5 RUNC_VERSION=v1.3.0 CNI_PLUGINS_VERSION=v1.7.1 ETCD_VERSION=v3.6.0
-	# K8S_VERSION=v1.33.1 CRICTL_VERSION=v1.33.1 HELM_VERSION=v3.18.0 BUILDKIT_VERSION=v0.21.1 CALICO_VERSION=v3.30.0 CILIUM_CLI_VERSION=v0.18.3
+	if [[ -z "${CONTAINERD_VERSION}" ]]; then
+		echo -e "${GREEN}******************在线获取版本失败，使用指定版本安装********************************${RESET_COLOR}"
+		YQ_VERSION=v4.45.1
+		CONTAINERD_VERSION=v2.1.1
+		NERDCTL_VERSION=v2.0.5
+		RUNC_VERSION=v1.3.0
+		CNI_PLUGINS_VERSION=v1.7.1
+		ETCD_VERSION=v3.6.0
+		K8S_VERSION=v1.33.1
+		CRICTL_VERSION=v1.33.1
+		HELM_VERSION=v3.18.0
+		BUILDKIT_VERSION=v0.21.1
+		CALICO_VERSION=v3.30.0
+		CILIUM_CLI_VERSION=v0.18.3
+	fi
 
 	readonly YQ_VERSION CONTAINERD_VERSION NERDCTL_VERSION RUNC_VERSION CNI_PLUGINS_VERSION ETCD_VERSION K8S_VERSION CRICTL_VERSION HELM_VERSION BUILDKIT_VERSION CALICO_VERSION CILIUM_CLI_VERSION
 }
@@ -210,7 +222,6 @@ command_exists() {
 install_containerd_runc() {
 	echo -e "${GREEN}******************************安装containerd-${CONTAINERD_VERSION}*****************************${RESET_COLOR}"
 	if ! command_exists containerd; then
-		[[ -z "${CONTAINERD_VERSION}" ]] && echo "获取containerd最新版本失败，请检查网络！" && exit 1
 		curl --ipv4 -L "${GITHUB_PROXY}https://github.com/containerd/containerd/releases/download/${CONTAINERD_VERSION}/containerd-${CONTAINERD_VERSION#v}-linux-${ARCH}.tar.gz" | tar Czx "${USR}"
 	fi
 	# 安装systemd文件
@@ -220,7 +231,6 @@ install_containerd_runc() {
 
 	echo -e "${GREEN}********************************安装runc-${RUNC_VERSION}*********************************${RESET_COLOR}"
 	if ! command_exists runc; then
-		[[ -z "${RUNC_VERSION}" ]] && echo "获取runc最新版本失败，请检查网络！" && exit 1
 		curl --ipv4 -LO "${GITHUB_PROXY}https://github.com/opencontainers/runc/releases/download/${RUNC_VERSION}/runc.${ARCH}"
 		install -m 755 "runc.${ARCH}" "${USR}/sbin/runc" && rm -rf "runc.${ARCH}"
 	fi
@@ -230,7 +240,7 @@ install_containerd_runc() {
 	containerd config default >"${CONTAINERD_ETC}/config.toml"
 
 	echo -e "${GREEN}***************************配置containerd加速器***************************${RESET_COLOR}"
-	# 修改/etc/containerd/config.tom
+	# 修改/etc/containerd/config.toml
 	sed -i "s|config_path = ''|config_path = '/etc/containerd/certs.d'|" "${CONTAINERD_ETC}/config.toml"
 	# 创建/etc/containerd/certs.d/docker.io/hosts.toml，配置加速器
 	mkdir -p "${CERTS_D}/docker.io"
@@ -264,7 +274,6 @@ install_containerd_runc() {
 install_cni() {
 	echo -e "${GREEN}******************************安装cni-plugins-${CNI_PLUGINS_VERSION}******************************${RESET_COLOR}"
 	mkdir -p "${CNI_BIN}"
-	[[ -z ${CNI_PLUGINS_VERSION} ]] && echo "获取cni-plugins最新版本失败，请检查网络！" && exit 1
 	curl --ipv4 -L "${GITHUB_PROXY}https://github.com/containernetworking/plugins/releases/download/${CNI_PLUGINS_VERSION}/cni-plugins-linux-${ARCH}-${CNI_PLUGINS_VERSION}.tgz" | tar Czx "${CNI_BIN}"
 
 	echo -e "${GREEN}***************************安装CNI插件配置文件***************************${RESET_COLOR}"
@@ -318,7 +327,6 @@ install_cni() {
 install_cri-tools() {
 	echo -e "${GREEN}*****************************安装cri-tools-${CRICTL_VERSION}****************************${RESET_COLOR}"
 	if ! command_exists crictl; then
-		[[ -z "${CRICTL_VERSION}" ]] && echo "获取cri-tools最新版本失败，请检查网络！" && exit 1
 		curl --ipv4 -L "${GITHUB_PROXY}https://github.com/kubernetes-sigs/cri-tools/releases/download/${CRICTL_VERSION}/crictl-${CRICTL_VERSION}-linux-${ARCH}.tar.gz" | tar Czx ${USR_BIN}
 	fi
 	echo -e "${GREEN}*****************************配置crictl入口****************************${RESET_COLOR}"
@@ -330,7 +338,6 @@ install_k8s_tools() {
 	echo -e "${GREEN}**************安装kubeadm-${K8S_VERSION}、kubelet-${K8S_VERSION}、kubectl-${K8S_VERSION}******************${RESET_COLOR}"
 	for k8s_tool in "kubeadm" "kubelet" "kubectl"; do
 		if ! command_exists "${k8s_tool}"; then
-			[[ -z "${K8S_VERSION}" ]] && echo "获取${k8s_tool}最新版本失败，请检查网络！" && exit 1
 			echo -e "${BLUE}**************安装${k8s_tool}-${K8S_VERSION}******************${RESET_COLOR}"
 			curl --ipv4 -L -o "${USR_BIN}/${k8s_tool}" "https://dl.k8s.io/release/${K8S_VERSION}/bin/linux/${ARCH}/${k8s_tool}"
 			chmod +x "${USR_BIN}/${k8s_tool}"
@@ -350,7 +357,6 @@ install_k8s_tools() {
 install_etcd-cli() {
 	echo -e "${GREEN}****************安装etcdctl-${ETCD_VERSION}和etcdutl-${ETCD_VERSION}******************${RESET_COLOR}"
 	if ! command_exists etcdctl; then
-		[[ -z "${ETCD_VERSION}" ]] && echo "获取etcdctl最新版本失败，请检查网络！" && exit 1
 		# 下载并解压（仅提取 etcdctl和etcdutl）
 		curl --ipv4 -L "${GITHUB_PROXY}https://github.com/etcd-io/etcd/releases/download/${ETCD_VERSION}/etcd-${ETCD_VERSION}-linux-${ARCH}.tar.gz" |
 			tar Czx "${USR_BIN}" --strip-components=1 "etcd-${ETCD_VERSION}-linux-${ARCH}"/{etcdctl,etcdutl}
@@ -382,7 +388,6 @@ install_etcd-cli() {
 install_helm() {
 	if ! command_exists helm; then
 		echo -e "${GREEN}****************安装helm-${HELM_VERSION}******************${RESET_COLOR}"
-		[[ -z "${HELM_VERSION}" ]] && echo "获取helm最新版本失败，请检查网络！" && exit 1
 		curl --ipv4 -LO "https://get.helm.sh/helm-${HELM_VERSION}-linux-${ARCH}.tar.gz"
 		tar zxf "helm-${HELM_VERSION}-linux-${ARCH}.tar.gz" && rm "helm-${HELM_VERSION}-linux-${ARCH}.tar.gz"
 		install -o root -m 755 "linux-${ARCH}/helm" "${USR_BIN}" && rm -rf "linux-${ARCH}"
@@ -395,7 +400,6 @@ install_yq() {
 	echo -e "${GREEN}****************************安装yq-${YQ_VERSION}**************************${RESET_COLOR}"
 	# 检查是否安装了yq
 	if ! command_exists yq; then
-		[[ -z "${YQ_VERSION}" ]] && echo "获取yq最新版本失败，请检查网络！" && exit 1
 		curl --ipv4 -L "${GITHUB_PROXY}https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_${ARCH}.tar.gz" |
 			tar Czx "${USR_BIN}" --strip-components=1 "./yq_linux_${ARCH}"
 		mv "${USR_BIN}/yq_linux_${ARCH}" "${USR_BIN}/yq"
@@ -413,9 +417,6 @@ kubeadm_config() {
 		-e "s|kubernetesVersion: .*|kubernetesVersion: ${K8S_VERSION}|" \
 		-e "/networking:/a \  podSubnet: ${POD_CIDR}" \
 		"$HOME/kubeadm-config.yaml"
-
-	# 修改使用镜像
-	# sed -i "s|registry.k8s.io|registry.aliyuncs.com/google_containers|g" "$HOME/kubeadm-config.yaml"
 
 	# 增加cetSANs配置
 	sed -i -e "s|apiServer: {}|apiServer:|" \
@@ -471,7 +472,6 @@ install_calico() {
 
 	echo -e "${GREEN}**********************安装calico-cli-${CALICO_VERSION}*********************${RESET_COLOR}"
 	if ! command_exists calicoctl; then
-		[[ -z "${CALICO_VERSION}" ]] && echo "获取calicoctl最新版本失败，请检查网络！" && exit 1
 		curl --ipv4 -LO "${GITHUB_PROXY}https://github.com/projectcalico/calico/releases/download/${CALICO_VERSION}/calicoctl-linux-${ARCH}"
 		install -o root -m 0755 "calicoctl-linux-${ARCH}" "${USR_BIN}/calicoctl" && rm -rf "calicoctl-linux-${ARCH}"
 	fi
@@ -503,7 +503,6 @@ install_cilium() {
 
 	echo -e "${GREEN}********************安装cilium-cli-${CILIUM_CLI_VERSION}**********************${RESET_COLOR}"
 	if ! command_exists cilium; then
-		[[ -z "${CILIUM_CLI_VERSION}" ]] && echo "获取cilium最新版本失败，请检查网络！" && exit 1
 		curl --ipv4 -L "${GITHUB_PROXY}https://github.com/cilium/cilium-cli/releases/download/${CILIUM_CLI_VERSION}/cilium-linux-${ARCH}.tar.gz" | tar Czx "${USR_BIN}"
 	fi
 	# 安装命令补全
@@ -526,7 +525,6 @@ uninstall_cilium() {
 install_nerdctl() {
 	echo -e "${GREEN}***********************安装nerdctl-${NERDCTL_VERSION}***********************${RESET_COLOR}"
 	if ! command_exists nerdctl; then
-		[[ -z "${NERDCTL_VERSION}" ]] && echo "获取cilium最新版本失败，请检查网络！" && exit 1
 		curl --ipv4 -L "${GITHUB_PROXY}https://github.com/containerd/nerdctl/releases/download/${NERDCTL_VERSION}/nerdctl-${NERDCTL_VERSION#v}-linux-${ARCH}.tar.gz" | tar Czx ${USR_BIN}
 	fi
 	# 生成补全规则文件
@@ -548,7 +546,6 @@ uninstall_nerdctl() {
 install_buildkit() {
 	echo -e "${GREEN}*********************安装buildkit-${BUILDKIT_VERSION}************************${RESET_COLOR}"
 	if ! command_exists buildkitd; then
-		[[ -z "${BUILDKIT_VERSION}" ]] && echo "获取buildkit最新版本失败，请检查网络！" && exit 1
 		curl --ipv4 -L "${GITHUB_PROXY}https://github.com/moby/buildkit/releases/download/${BUILDKIT_VERSION}/buildkit-${BUILDKIT_VERSION}.linux-${ARCH}.tar.gz" | tar Czx "${USR}"
 	fi
 	# 配置systemd文件
