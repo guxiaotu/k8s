@@ -139,7 +139,7 @@ init_version() {
 	CALICO_VERSION=$(get_version "projectcalico/calico")
 	CILIUM_CLI_VERSION=$(get_version "cilium/cilium-cli")
 
-	if [[ -z "${CONTAINERD_VERSION}" ]]; then
+	if [[ "${CONTAINERD_VERSION}" == "null" ]]; then
 		echo -e "${GREEN}******************在线获取版本失败，使用指定版本安装********************************${RESET_COLOR}"
 		YQ_VERSION=v4.45.1
 		CONTAINERD_VERSION=v2.1.1
@@ -148,7 +148,7 @@ init_version() {
 		CNI_PLUGINS_VERSION=v1.7.1
 		ETCD_VERSION=v3.6.0
 		K8S_VERSION=v1.33.1
-		CRICTL_VERSION=v1.33.1
+		CRICTL_VERSION=v1.33.0
 		HELM_VERSION=v3.18.0
 		BUILDKIT_VERSION=v0.21.1
 		CALICO_VERSION=v3.30.0
@@ -339,7 +339,7 @@ install_k8s_tools() {
 	for k8s_tool in "kubeadm" "kubelet" "kubectl"; do
 		if ! command_exists "${k8s_tool}"; then
 			echo -e "${BLUE}**************安装${k8s_tool}-${K8S_VERSION}******************${RESET_COLOR}"
-			curl --ipv4 -L -o "${USR_BIN}/${k8s_tool}" "https://dl.k8s.io/release/${K8S_VERSION}/bin/linux/${ARCH}/${k8s_tool}"
+			curl --ipv4 -Lo "${USR_BIN}/${k8s_tool}" "https://dl.k8s.io/release/${K8S_VERSION}/bin/linux/${ARCH}/${k8s_tool}"
 			chmod +x "${USR_BIN}/${k8s_tool}"
 		fi
 	done
@@ -515,7 +515,7 @@ uninstall_cilium() {
 	helm uninstall cilium -n kube-system
 	# shellcheck disable=SC2046
 	kubectl delete crd $(kubectl get crd | grep 'cilium.io' | awk '{print $1}')
-	# crictl rmi -q $(crictl images -qf "reference=cilium")F
+	# crictl rmi -q $(crictl images -qf "reference=cilium")
 	rm -rf "${CNI_ETC}/05-cilium.conflist" "${USR_BIN}/cilium" "${PROFILE_ETC}/cilium.sh"
 	mv "${CNI_ETC}/10-containerd-net.conflist.cilium_bak" "${CNI_ETC}/10-containerd-net.conflist"
 	mv "${CNI_ETC}/99-loopback.conf.cilium_bak" "${CNI_ETC}/99-loopback.conf"
@@ -681,6 +681,7 @@ get_info() {
 		containerd: ${CONTAINERD_VERSION}
 		runc: ${RUNC_VERSION}
 		cni_plugins: ${CNI_PLUGINS_VERSION}
+		crictl: ${CRICTL_VERSION}
 		etcdctl: ${ETCD_VERSION}
 		helm: ${HELM_VERSION}
 		cilium: ${CILIUM_CLI_VERSION}
@@ -716,6 +717,7 @@ main() {
 		install_nerdctl
 		;;
 	"uninstall-nerdctl")
+		set +e # 关闭严格模式
 		uninstall_nerdctl
 		;;
 	"install-cilium")
@@ -724,6 +726,7 @@ main() {
 		install_cilium
 		;;
 	"uninstall-cilium")
+		set +e # 关闭严格模式
 		uninstall_cilium
 		;;
 	"install-calico")
@@ -732,6 +735,7 @@ main() {
 		install_calico
 		;;
 	"uninstall-calico")
+		set +e # 关闭严格模式
 		uninstall_calico
 		;;
 	"reset")
