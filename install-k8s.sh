@@ -222,7 +222,7 @@ command_exists() {
 install_containerd_runc() {
 	echo -e "${GREEN}******************************安装containerd-${CONTAINERD_VERSION}*****************************${RESET_COLOR}"
 	if ! command_exists containerd; then
-		curl --ipv4 -L "${GITHUB_PROXY}https://github.com/containerd/containerd/releases/download/${CONTAINERD_VERSION}/containerd-${CONTAINERD_VERSION#v}-linux-${ARCH}.tar.gz" | tar Czx "${USR}"
+		curl --ipv4 -L "${GITHUB_PROXY}https://github.com/containerd/containerd/releases/download/${CONTAINERD_VERSION}/containerd-static-${CONTAINERD_VERSION#v}-linux-${ARCH}.tar.gz" | tar Czx "${USR}"
 	fi
 	# 安装systemd文件
 	echo -e "${GREEN}******************************配置containerd的systemd文件*****************************${RESET_COLOR}"
