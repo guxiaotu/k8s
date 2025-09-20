@@ -709,6 +709,10 @@ main() {
 	"join-worker")
 		join_worker
 		;;
+	"install-helm")
+		init_version
+		install_helm
+		;;
 	"install-nerdctl")
 		init_version
 		install_nerdctl
@@ -746,7 +750,7 @@ main() {
 		uninstall_k8s
 		;;
 	*)
-		echo "使用参数：install(default cni is cilium) | check | kubeadm-config | reset | uninstall | join-master | join-worker | install-nerdct | uninstall-nerdctl | install-cilium | uninstall-cilium | install-calico | uninstall-calico | install-common"
+		echo "使用参数：install(default cni is cilium) | check | kubeadm-config | reset | uninstall | join-master | join-worker | install-helm | install-nerdct | uninstall-nerdctl | install-cilium | uninstall-cilium | install-calico | uninstall-calico | install-common"
 		echo "离线安装包和安装脚本下载地址：https://cloud.189.cn/web/share?code=feUzqezuUfY3（访问码：nw8q）"
 		;;
 	esac
