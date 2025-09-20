@@ -110,7 +110,7 @@ install_soft() {
 		echo -e "${GREEN}***************************关闭selinux*******************************${RESET_COLOR}"
 		# 有些云主机可能未安装selinux或者禁止
 		setenforce 0 || true
-		sed -i 's/^SELINUX=.*/SELINUX=disabled/' /etc/selinux/config
+		sed -i 's/^SELINUX=.*/SELINUX=disabled/' /etc/selinux/config || true
 		;;
 	*)
 		echo "未知操作系统！"
