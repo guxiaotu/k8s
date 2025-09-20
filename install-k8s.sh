@@ -210,7 +210,7 @@ close_swap() {
 	echo -e "${GREEN}********************************关闭swap*********************************${RESET_COLOR}"
 	swapoff -a #临时关闭swap
 	# 永久关闭，修改后需要重启，云主机可能不支持swap
-	[[ -e "/etc/fstab" ]] && sed -i '/swap.img/ s/^/#/' /etc/fstab
+	[[ -e "/etc/fstab" ]] && sed -i '/swap.img/ s/^/#/' /etc/fstab || true
 }
 
 # 检查二进制命令工具是否存在
