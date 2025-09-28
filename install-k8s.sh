@@ -17,7 +17,6 @@ readonly PUBLIC_IP MASTER_IP
 
 # 自定义master和worker列表
 declare -A MASTERS=(
-	["127.0.0.1"]=$(hostname)
 	["${MASTER_IP}"]=$(hostname)
 )
 # worker的IP和主机名
