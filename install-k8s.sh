@@ -67,10 +67,10 @@ case $(uname -m) in
 	;;
 esac
 
-# 修改欧拉的cgroups为v2
+# 修改欧拉和统信的cgroups为v2
 change_cgroups() {
 	if [[ $ID =~ ^(openEuler|hce|uos)$ ]] && [[ $(findmnt -no FSTYPE /sys/fs/cgroup) == tmpfs ]]; then
-		echo -e "${GREEN}******************系统为$ID，需要修改文件系统从tmpfs(cgroup1)到cgroup2，重启后继续执行该脚本***************${RESET_COLOR}"
+		echo -e "${GREEN}******************系统为$ID，需要修改文件系统从tmpfs(cgroup v1)到cgroup v2，10s后重启，然后继续执行该脚本***************${RESET_COLOR}"
 		# echo -e "${BLUE}******************************设置自动挂载cgroup v2文件系统************************${RESET_COLOR}"
 		# 修改配置文件，确保自动挂载cgroups v1
 		# if ! grep -q 'none /sys/fs/cgroup cgroup2 defaults 0 0' /etc/default/grub; then
@@ -84,11 +84,11 @@ change_cgroups() {
 		# grub2-mkconfig -o /boot/grub2/grub.cfg
 
 		# 推荐使用grubby方式修改cgroup2，以便随时回退cgroup1
-		grubby --update-kernel=ALL --args="systemd.unified_cgroup_hierarchy=1"
+		grubby --update-kernel=ALL --args="systemd.unified_cgroup_hierarchy=1 cgroup_enable=hugetlb=1"
 		# 回退到cgroupsv1
 		# grubby --update-kernel=ALL --remove-args="systemd.unified_cgroup_hierarchy"
-		reboot
 		sleep 10
+                reboot
 	fi
 }
 
@@ -101,7 +101,7 @@ install_soft() {
 		apt update && apt install -y bash-completion tar jq sshpass openssl ufw ethtool iptables socat conntrack ipset ipvsadm
 		systemctl disable --now ufw
 		;;
-	"centos" | "anolis" | "alinux" | "uos" |"hce" | "fedora" | "rhel" | "openEuler" | "ol" | "amzn" | "rocky" | "almalinux")
+	"centos" | "anolis" | "alinux" | "kylin" | "uos" |"hce" | "fedora" | "rhel" | "openEuler" | "ol" | "amzn" | "rocky" | "almalinux")
 		dnf install -y bash-completion tar jq openssl firewalld ethtool iptables socat conntrack-tools ipset ipvsadm iproute-tc kmod
 		dnf clean all
 		systemctl disable --now firewalld
@@ -173,7 +173,7 @@ custom_kernel() {
 	echo -e "${GREEN}****************************IP数据包转发和网桥过滤**************************${RESET_COLOR}"
 	mkdir -p /etc/sysctl.d/
 
-	# openeuler的特殊处理
+	# openeuler和uos的特殊处理
 	if [[ $ID =~ ^(openEuler|uos)$ ]]; then
 		sed -i "s/net.ipv4.ip_forward=0/net.ipv4.ip_forward=1/" /etc/sysctl.conf
 		tee -a /etc/sysctl.conf >/dev/null <<-EOF
