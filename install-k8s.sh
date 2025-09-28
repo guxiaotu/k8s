@@ -608,14 +608,12 @@ install_common() {
 	install_cri-tools
 	install_k8s_tools
 }
-
+ 
 install_k8s() {
 	install_common
 	install_etcd-cli
 	kubeadm_config
 	kubeadm_init
-	install_helm
-	install_cilium
 }
 
 join_common() {
