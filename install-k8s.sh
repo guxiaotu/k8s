@@ -739,6 +739,10 @@ main() {
 	"reset")
 		reset
 		;;
+	"reinit")
+	    reset
+		kubeadm_init
+		;;
 	"uninstall")
 		set +e # 关闭严格模式
 		uninstall_nerdctl
