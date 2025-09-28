@@ -2,7 +2,8 @@
 set -e
 
 # github代理
-readonly GITHUB_PROXY="https://ghfast.top/"
+#readonly GITHUB_PROXY="https://ghfast.top/"
+readonly GITHUB_PROXY="https://gh-proxy.com/"
 
 # ssh其他主机的用户名和密码（默认当前主机的用户和密码）
 declare -r USER_NAME=$USER USR_PASSWORD="guxiaotu"
@@ -10,7 +11,7 @@ readonly POD_CIDR="10.244.0.0/16"
 
 # master的公网ip
 PUBLIC_IP=""
-# PUBLIC_IP=$(curl --ipv4 -s ifconfig.me)
+PUBLIC_IP=$(curl --ipv4 -s ifconfig.me)
 # 本机ip
 MASTER_IP=$(hostname -I | awk '{print $1}')
 readonly PUBLIC_IP MASTER_IP
@@ -69,7 +70,7 @@ esac
 
 # 修改欧拉和统信的cgroups为v2
 change_cgroups() {
-	if [[ $ID =~ ^(openEuler|hce|uos)$ ]] && [[ $(findmnt -no FSTYPE /sys/fs/cgroup) == tmpfs ]]; then
+	if [[ $ID =~ ^(openEuler|hce|uos|kylin)$ ]] && [[ $(findmnt -no FSTYPE /sys/fs/cgroup) == tmpfs ]]; then
 		echo -e "${GREEN}******************系统为$ID，需要修改文件系统从tmpfs(cgroup v1)到cgroup v2，10s后重启，然后继续执行该脚本***************${RESET_COLOR}"
 		# echo -e "${BLUE}******************************设置自动挂载cgroup v2文件系统************************${RESET_COLOR}"
 		# 修改配置文件，确保自动挂载cgroups v1
@@ -173,8 +174,8 @@ custom_kernel() {
 	echo -e "${GREEN}****************************IP数据包转发和网桥过滤**************************${RESET_COLOR}"
 	mkdir -p /etc/sysctl.d/
 
-	# openeuler和uos的特殊处理
-	if [[ $ID =~ ^(openEuler|uos)$ ]]; then
+	# openeuler、uos、kylin的特殊处理
+	if [[ $ID =~ ^(openEuler|uos|kylin)$ ]]; then
 		sed -i "s/net.ipv4.ip_forward=0/net.ipv4.ip_forward=1/" /etc/sysctl.conf
 		tee -a /etc/sysctl.conf >/dev/null <<-EOF
 			net.bridge.bridge-nf-call_ip6tables=1
@@ -209,7 +210,7 @@ close_swap() {
 	echo -e "${GREEN}********************************关闭swap*********************************${RESET_COLOR}"
 	swapoff -a #临时关闭swap
 	# 永久关闭，修改后需要重启，云主机可能不支持swap
-	[[ -e "/etc/fstab" ]] && sed -i '/swap.img/ s/^/#/' /etc/fstab || true
+	[[ -e "/etc/fstab" ]] && sed -ri 's/.*swap.*/#&/' /etc/fstab || true
 }
 
 # 检查二进制命令工具是否存在
